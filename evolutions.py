@@ -30,8 +30,9 @@ def names(block, source):
 def species(checkout):
     """Per Pokédex number: name counts per language, parent name counts."""
     found = defaultdict(lambda: {"names": defaultdict(Counter), "parent": Counter()})
-    for card_file in (*Path(checkout, "data").glob("*/*/*.ts"),
-                      *Path(checkout, "data-asia").glob("*/*/*.ts")):
+    # Sorted: ties between counts go to the first card, the same everywhere.
+    for card_file in sorted((*Path(checkout, "data").glob("*/*/*.ts"),
+                             *Path(checkout, "data-asia").glob("*/*/*.ts"))):
         source = card_file.read_text(encoding="utf-8")
         dex = re.search(r"^\tdexId:\s*\[\s*(\d+)\s*\]", source, re.M)
         stage = re.search(r'^\tstage:\s*"([^"]+)"', source, re.M)
