@@ -1,0 +1,143 @@
+"""Find TCGdex cards linked to another card's Cardmarket product.
+
+TCGdex links a card to the first Cardmarket product of its expansion whose
+name starts with the card's name, so Snorlax (swsh1-140) gets Snorlax VMAX
+and same-name cards swap or share products. This compares every card of a
+cards-database checkout with Cardmarket's public product catalog: a
+Pokémon whose attacks and abilities share none with the product's (the
+names in brackets) is mislinked. The right product is the one of the
+expansion with the card's name and one of its attacks; when there is none
+and the linked product is another Pokémon, the card gets none. Trainers,
+energies and same-name products without a shared attack (often only a
+different translation) are left as they are.
+
+card_index.py publishes them in card-index.json as {card id: [wrong
+product, right product or null]}, which the app applies only while TCGdex
+still returns the wrong product. Run alone, this prints what it finds:
+
+    git clone --depth 1 https://github.com/tcgdex/cards-database
+    python3 cardmarket_fixes.py cards-database
+"""
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import re
+import urllib.request
+
+CATALOG = ("https://downloads.s3.cardmarket.com/productCatalog/productList/"
+           "products_singles_6.json")
+
+
+def norm(text):
+    text = text.lower().replace("é", "e").replace("♂", "m").replace("♀", "f")
+    return re.sub(r"[^a-z0-9]", "", text)
+
+
+def english(block):
+    found = re.search(r'\ben:\s*"((?:[^"\\]|\\.)*)"', block)
+    return found.group(1) if found else None
+
+
+def english_names(source):
+    """The card's English name, the top-level name block wherever it sits,
+    then those of its attacks, abilities and effects (nested deeper); None
+    for a block without English."""
+    card = re.search(r"^\tname:\s*\{([^}]*)\}", source, re.M)
+    if card is None:
+        return []
+    return [english(card.group(1))] + [
+        english(block.group(1))
+        for block in re.finditer(r"\bname:\s*\{([^}]*)\}", source)
+        if block.start(1) != card.start(1)
+    ]
+
+
+def number(block, key):
+    match = re.search(rf"\b{key}:\s*(\d+)", block)
+    return int(match.group(1)) if match else None
+
+
+def cards(checkout):
+    """(card id, name, attack names, Cardmarket product) of every card with
+    one card-level product."""
+    for set_file in Path(checkout, "data").glob("*/*.ts"):
+        source = set_file.read_text(encoding="utf-8")
+        set_id = re.search(r'\bid:\s*"([^"]+)"', source)
+        folder = set_file.with_suffix("")
+        if not set_id or not folder.is_dir():
+            continue
+        for card_file in folder.glob("*.ts"):
+            text = card_file.read_text(encoding="utf-8")
+            blocks = re.findall(r"thirdParty:\s*\{([^}]*)\}", text)
+            names = english_names(text)
+            # Several blocks are per-variant links, out of scope here.
+            # A card without an English name cannot be compared.
+            if len(blocks) != 1 or not names or names[0] is None:
+                continue
+            product = number(blocks[0], "cardmarket")
+            if product:
+                yield (f"{set_id.group(1)}-{card_file.stem}", names[0],
+                       {norm(name) for name in names[1:] if name}, product)
+
+
+def split(product_name):
+    # The last brackets hold the attacks: "Nidoran [M] [Horn Hazard]".
+    name, _, rest = product_name.rpartition(" [")
+    if not name:
+        return product_name, set()
+    return name, {norm(part) for part in rest.rstrip("]").split(" | ") if rest}
+
+
+def fixes(checkout, catalog):
+    products = {p["idProduct"]: p for p in catalog["products"]}
+    by_expansion = defaultdict(list)
+    for p in products.values():
+        by_expansion[p["idExpansion"]].append(p)
+    found, reasons = {}, Counter()
+    for card_id, name, attacks, linked in cards(checkout):
+        product = products.get(linked)
+        # Trainers and energies have no attacks to compare: left as they are.
+        if product is None or not attacks:
+            continue
+        product_name, product_attacks = split(product["name"])
+        if attacks & product_attacks:
+            continue
+        # Cardmarket adds "Lv.43", "δ Delta Species" or "[4]" to names.
+        candidates = [
+            p for p in by_expansion[product["idExpansion"]]
+            if norm(split(p["name"])[0]).startswith(norm(name))
+            and attacks & split(p["name"])[1]
+        ]
+        if candidates:
+            # ponytail: several versions of the right card (stamps, full
+            # art) cannot be told apart by name; the first listed stands in.
+            right = min(p["idProduct"] for p in candidates)
+            reasons["fixed" if len(candidates) == 1 else "fixed, first version"] += 1
+        elif product_attacks and not norm(product_name).startswith(norm(name)):
+            right = None  # another Pokémon, and the right one is not listed
+            reasons["hidden"] += 1
+        else:
+            # Same name, attacks translated differently: likely right.
+            continue
+        found[card_id] = [linked, right]
+    return found, reasons
+
+
+def download_catalog():
+    with urllib.request.urlopen(urllib.request.Request(
+            CATALOG, headers={"User-Agent": "PokePokeCatalogBuilder/1.6.0"}),
+            timeout=120) as response:
+        return json.load(response)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("checkout", type=Path)
+    parser.add_argument("--catalog", help="local copy of products_singles_6.json")
+    arguments = parser.parse_args()
+    catalog = (json.loads(Path(arguments.catalog).read_text())
+               if arguments.catalog else download_catalog())
+    found, reasons = fixes(arguments.checkout, catalog)
+    print(f"{len(found)} mislinked cards: {dict(reasons)}")
+    print("swsh1-140:", found.get("swsh1-140"))

@@ -12,11 +12,12 @@ and keeps one file per day.
   every Pokémon group for that day, as `{day}/{category}/{group}/prices`
   (TCGCSV's own layout). The day is the date of TCGCSV's daily update.
 
-- `product-links.json`: each TCGdex card's Cardmarket and TCGplayer
-  product, `{"date": day, "cards": {card id: [cardmarket, tcgplayer]}}`,
-  written by `links.py` from TCGdex's
+- `card-index.json`: what the app needs to list any TCGdex card without
+  asking for its details (rarity, HP, types, its Cardmarket and TCGplayer
+  products, TCGdex's Italian translations of the values), and the
+  Cardmarket products TCGdex links wrongly. Written weekly by
+  `card_index.py` from TCGdex's
   [cards-database](https://github.com/tcgdex/cards-database) (MIT,
-  © TCGdex), so the app prices a list of cards from the day's guides
-  without asking for each card's details. No prices in it.
+  © TCGdex) and Cardmarket's public product catalog. No prices in it.
 
 Prices are TCGplayer's (USD). Thanks to TCGCSV for making them available.

@@ -1,0 +1,103 @@
+"""Write what the app needs to list any TCGdex card without its details.
+
+A list of cards from TCGdex holds only names and images: rarity, HP, types
+and the Cardmarket and TCGplayer products (which the day's guides price)
+come with each card's details, one request per card. card-index.json holds
+them for every card, from TCGdex's own data (cards-database, MIT), with
+TCGdex's Italian translations of the values and the Cardmarket products
+TCGdex links wrongly (cardmarket_fixes.py).
+
+    {"date": day,
+     "cards": {card id: {"thirdParty": {"cardmarket", "tcgplayer"},
+                         "category", "rarity", "hp", "types", "stage",
+                         "suffix", "trainerType", "energyType"}},
+     "translations": {"it": {field: {English value: Italian value}}},
+     "cardmarketFixes": {card id: [wrong product, right product or null]}}
+
+The products are the first of the card or its variants, the ones TCGdex
+prices the card with. The app reads the file from the public repository
+(cardIndexUri in lib/market_price_feeds.dart).
+
+    git clone --depth 1 https://github.com/tcgdex/cards-database
+    python3 card_index.py cards-database
+"""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import sys
+
+from cardmarket_fixes import download_catalog, fixes
+
+TEXT = ("category", "rarity", "stage", "suffix", "trainerType", "energyType")
+
+
+def first(blocks, key):
+    for block in blocks:
+        if found := re.search(rf"\b{key}:\s*(\d+)", block):
+            return int(found.group(1))
+    return None
+
+
+def card(source):
+    """The fields of a card file: top-level ones, one tab deep."""
+    blocks = re.findall(r"thirdParty:\s*\{([^}]*)\}", source)
+    found = {"thirdParty": {
+        key: value for key in ("cardmarket", "tcgplayer")
+        if (value := first(blocks, key))
+    }}
+    for key in TEXT:
+        if value := re.search(rf'^\t{key}:\s*"([^"]+)"', source, re.M):
+            found[key] = value.group(1)
+    if hp := re.search(r"^\thp:\s*(\d+)", source, re.M):
+        found["hp"] = int(hp.group(1))
+    if types := re.search(r"^\ttypes:\s*\[([^\]]*)\]", source, re.M):
+        found["types"] = re.findall(r'"([^"]+)"', types.group(1))
+    return found
+
+
+def cards(checkout):
+    found = {}
+    for set_file in Path(checkout, "data").glob("*/*.ts"):
+        set_id = re.search(r'\bid:\s*"([^"]+)"', set_file.read_text(encoding="utf-8"))
+        folder = set_file.with_suffix("")
+        if not set_id or not folder.is_dir():
+            continue
+        for card_file in folder.glob("*.ts"):
+            found[f"{set_id.group(1)}-{card_file.stem}"] = card(
+                card_file.read_text(encoding="utf-8"))
+    return dict(sorted(found.items()))
+
+
+def translations(checkout):
+    italian = json.loads(Path(checkout, "meta/translations/it.json").read_text())
+    return {"it": {field: italian[field] for field in (*TEXT, "types")
+                   if field in italian}}
+
+
+def main(checkout, target="card-index.json", catalog=None):
+    index = {
+        "cards": cards(checkout),
+        "translations": translations(checkout),
+        "cardmarketFixes": dict(sorted(fixes(checkout, json.loads(
+            Path(catalog).read_text()) if catalog else download_catalog())[0].items())),
+    }
+    found = index["cards"]
+    if len(found) < 20000:
+        raise SystemExit(f"only {len(found)} cards: not a cards-database checkout?")
+    charizard = found.get("sv03.5-006", {})
+    assert charizard.get("thirdParty") == {"cardmarket": 733601, "tcgplayer": 502558}, charizard
+    assert charizard.get("hp") == 330 and charizard.get("types") == ["Fire"], charizard
+    assert index["cardmarketFixes"].get("swsh1-140", [None])[0] == 427236
+    path = Path(target)
+    if path.exists() and {**json.loads(path.read_text()), "date": None} == {**index, "date": None}:
+        print("unchanged")
+        return
+    day = datetime.now(timezone.utc).date().isoformat()
+    path.write_text(json.dumps({"date": day, **index}, ensure_ascii=False,
+                               separators=(",", ":")) + "\n")
+    print(f"{day}: {len(found)} cards, {len(index['cardmarketFixes'])} Cardmarket fixes")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

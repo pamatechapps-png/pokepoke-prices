@@ -1,6 +1,6 @@
 # Copy to .github/workflows/ of the public mirror repository, next to
-# links.py at its root.
-name: Product links
+# card_index.py and cardmarket_fixes.py at its root.
+name: Card index
 
 on:
   schedule:
@@ -12,17 +12,17 @@ permissions:
   contents: write
 
 jobs:
-  links:
+  index:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
-      - run: python3 links.py /tmp/cards-database
-      - name: Commit the new links
+      - run: python3 card_index.py /tmp/cards-database
+      - name: Commit the new index
         run: |
-          git diff --quiet product-links.json && exit 0
-          git add product-links.json
+          git diff --quiet card-index.json && exit 0
+          git add card-index.json
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Product links $(date -u +%F)"
+            commit -m "Card index $(date -u +%F)"
           git push
