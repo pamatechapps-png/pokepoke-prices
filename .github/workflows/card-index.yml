@@ -1,5 +1,6 @@
 # Copy to .github/workflows/ of the public mirror repository, next to
-# card_index.py and cardmarket_fixes.py at its root.
+# card_index.py, cardmarket_fixes.py, products.py, evolutions.py,
+# scan_index.py, build_scan_index.py and scan-index-bundled.txt at its root.
 name: Card index
 
 on:
@@ -19,9 +20,15 @@ jobs:
       - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
       - run: python3 card_index.py /tmp/cards-database
       - run: python3 products.py /tmp/cards-database
+      - run: python3 evolutions.py /tmp/cards-database
+      - run: pip install pillow numpy
+      # TCGdex's images may be down: the other files are committed anyway.
+      - run: python3 scan_index.py
+        continue-on-error: true
       - name: Commit what changed
         run: |
-          git add card-index.json market-products.json deck-exclusives.json
+          git add card-index.json market-products.json deck-exclusives.json \
+            evolutions.json scan-index.json
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

@@ -29,4 +29,13 @@ and keeps one file per day.
   [cards-database](https://github.com/tcgdex/cards-database) (MIT,
   © TCGdex) and Cardmarket's public product catalog. No prices in it.
 
+- `evolutions.json`: every Pokémon species, what it evolves from and
+  its names, written weekly by `evolutions.py` from the same
+  cards-database.
+
+- `scan-index.json`: visual signatures (12×12 grey samples, no images)
+  of the Italian cards the app's bundled scan index lacks
+  (`scan-index-bundled.txt`), computed weekly by `scan_index.py` and
+  `build_scan_index.py` from [TCGdex](https://tcgdex.dev)'s card images.
+
 Prices are TCGplayer's (USD). Thanks to TCGCSV for making them available.
