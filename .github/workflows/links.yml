@@ -1,0 +1,28 @@
+# Copy to .github/workflows/ of the public mirror repository, next to
+# links.py at its root.
+name: Product links
+
+on:
+  schedule:
+    # TCGdex adds expansions a few times a month.
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
+      - run: python3 links.py /tmp/cards-database
+      - name: Commit the new links
+        run: |
+          git diff --quiet product-links.json && exit 0
+          git add product-links.json
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Product links $(date -u +%F)"
+          git push

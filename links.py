@@ -46,15 +46,18 @@ def links(checkout):
 
 
 def main(checkout, target="product-links.json"):
-    cards = links(checkout)
+    cards = dict(sorted(links(checkout).items()))
     if len(cards) < 10000:
         raise SystemExit(f"only {len(cards)} cards: not a cards-database checkout?")
+    assert cards.get("sv03.5-006") == [733601, 502558], cards.get("sv03.5-006")
+    if Path(target).exists() and json.loads(Path(target).read_text())["cards"] == cards:
+        print("unchanged")
+        return
     day = datetime.now(timezone.utc).date().isoformat()
     Path(target).write_text(json.dumps(
-        {"date": day, "cards": dict(sorted(cards.items()))},
+        {"date": day, "cards": cards},
         separators=(",", ":")) + "\n")
     print(f"{day}: {len(cards)} cards")
-    assert cards.get("sv03.5-006") == [733601, 502558], cards.get("sv03.5-006")
 
 
 if __name__ == "__main__":

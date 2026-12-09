@@ -1,0 +1,28 @@
+# Copy to .github/workflows/ of the public mirror repository, next to
+# collect.py at its root.
+name: TCGplayer prices
+
+on:
+  schedule:
+    # TCGCSV rebuilds around 20:00 UTC; the morning run catches a late one.
+    - cron: "30 21 * * *"
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 collect.py
+      - name: Commit the new day
+        run: |
+          git add tcgplayer
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "TCGplayer prices $(date -u +%F)"
+          git push
