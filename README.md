@@ -12,6 +12,15 @@ and keeps one file per day.
   every Pokémon group for that day, as `{day}/{category}/{group}/prices`
   (TCGCSV's own layout). The day is the date of TCGCSV's daily update.
 
+- `history/YYYY/YYYY-MM-DD.json.gz` and, once a month is over,
+  `history/YYYY/YYYY-MM.json.gz`: the market price of every product in
+  cents, compacted from the days above by `history.py` for the app's
+  price history.
+
+- `market-products.json` and `deck-exclusives.json`: the TCGplayer
+  singles the app's market page ranks and the Deck Exclusives cards,
+  from TCGCSV, written weekly by `products.py`.
+
 - `card-index.json`: what the app needs to list any TCGdex card without
   asking for its details (rarity, HP, types, its Cardmarket and TCGplayer
   products, TCGdex's Italian translations of the values), and the

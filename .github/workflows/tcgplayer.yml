@@ -18,9 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 collect.py
+      - run: python3 history.py
       - name: Commit the new day
         run: |
-          git add tcgplayer
+          git add tcgplayer history
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

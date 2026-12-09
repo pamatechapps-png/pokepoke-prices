@@ -18,11 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
       - run: python3 card_index.py /tmp/cards-database
-      - name: Commit the new index
+      - run: python3 products.py /tmp/cards-database
+      - name: Commit what changed
         run: |
-          git diff --quiet card-index.json && exit 0
-          git add card-index.json
+          git add card-index.json market-products.json deck-exclusives.json
+          git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Card index $(date -u +%F)"
+            commit -m "Card index and products $(date -u +%F)"
           git push
