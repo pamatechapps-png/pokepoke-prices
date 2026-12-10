@@ -1,5 +1,6 @@
 # Copy to .github/workflows/ of the public mirror repository, next to
-# collect.py at its root.
+# collect.py, history.py and tool/mirror_index's publish.sh and
+# publish_index.py at its root.
 name: TCGplayer prices
 
 on:
@@ -26,4 +27,4 @@ jobs:
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "TCGplayer prices $(date -u +%F)"
-          git push
+          bash publish.sh

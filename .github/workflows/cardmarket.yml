@@ -1,5 +1,6 @@
 # Copy to .github/workflows/ of the public archive repository, next to
-# cardmarket.py at its root.
+# cardmarket.py and tool/mirror_index's publish.sh and publish_index.py at
+# its root.
 name: Cardmarket price guide
 
 on:
@@ -26,4 +27,4 @@ jobs:
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "Cardmarket guide $(date -u +%F)"
-          git push
+          bash publish.sh
