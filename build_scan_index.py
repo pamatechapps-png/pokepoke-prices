@@ -140,6 +140,9 @@ def printed_cards(language, card_index=None):
 
 # The card languages of each pack, the first one's print first.
 REGIONS = {"intl": ("it", "en"), "ja": ("ja",)}
+# Fewer cards means last week's pack was not found and TCGdex's images
+# were down: such a pack is not written.
+MIN_CARDS = {"intl": 20000, "ja": 3500}
 
 
 def region_cards(*languages):
@@ -206,6 +209,8 @@ def main():
                 if i % 500 == 0:
                     print(f"{region}: {i}/{len(pending)}, {len(known)} signatures", flush=True)
         indexed = [(row["id"], *known[row["id"]].split("\t")) for row in cards if row["id"] in known]
+        if len(indexed) < MIN_CARDS.get(region, 0):
+            raise SystemExit(f"{region}: only {len(indexed)} cards, {MIN_CARDS[region]} expected")
         for name, column in ((f"{region}.tsv.gz", 1), (f"{region}.hash.tsv.gz", 2)):
             output = args.output / name
             rows = "".join(f"{entry[0]}\t{entry[column]}\n" for entry in indexed)
