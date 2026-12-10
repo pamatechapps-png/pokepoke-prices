@@ -278,7 +278,10 @@ def read_pack(output, region):
 
 
 def write_manifest(path, output, regions):
-    """Each pack file's size and SHA-256; the date moves only when one changes."""
+    """Each pack file's size and SHA-256; the date moves only when one changes.
+    The app takes a manifest only when its date is later than its own: a UTC
+    time too, so a second run on the same day counts. A day without a time
+    (before 2026-12-10) is written again."""
     files = {}
     for region in regions:
         for name in (f"{region}.tsv.gz", f"{region}.hash.tsv.gz"):
@@ -286,11 +289,11 @@ def write_manifest(path, output, regions):
             files[name] = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
     previous = json.loads(path.read_text()) if path.exists() else {}
     packs = {**previous.get("packs", {}), **files}
-    if packs == previous.get("packs"):
+    if packs == previous.get("packs") and "T" in previous.get("date", ""):
         print("manifest unchanged")
         return
-    day = datetime.now(timezone.utc).date().isoformat()
-    path.write_text(json.dumps({"date": day, "packs": packs}, indent=1, sort_keys=True) + "\n")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path.write_text(json.dumps({"date": now, "packs": packs}, indent=1, sort_keys=True) + "\n")
 
 
 def main():
