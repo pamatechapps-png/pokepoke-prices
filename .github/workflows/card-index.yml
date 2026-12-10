@@ -1,6 +1,6 @@
 # Copy to .github/workflows/ of the public mirror repository, next to
-# card_index.py, cardmarket_fixes.py, products.py, evolutions.py,
-# scan_index.py, build_scan_index.py and scan-index-bundled.txt at its root.
+# card_index.py, cardmarket_fixes.py, products.py, evolutions.py and
+# build_scan_index.py at its root.
 name: Card index
 
 on:
@@ -22,13 +22,27 @@ jobs:
       - run: python3 products.py /tmp/cards-database
       - run: python3 evolutions.py /tmp/cards-database
       - run: pip install pillow numpy
+      # The scan packs of last week: only the cards they lack are downloaded.
       # TCGdex's images may be down: the other files are committed anyway.
-      - run: python3 scan_index.py
+      - id: packs
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download scan-packs --dir packs --pattern '*.gz' || mkdir -p packs
+          python3 build_scan_index.py intl ja --output packs --cache /tmp/scan-cache \
+            --manifest scan-packs.json
+          [ -z "$(git status --porcelain -- scan-packs.json)" ] && exit 0
+          gh release view scan-packs > /dev/null 2>&1 ||
+            gh release create scan-packs --title "Scan packs" \
+              --notes "PokePoke scanner packs, listed in scan-packs.json."
+          gh release upload scan-packs packs/*.gz --clobber
       - name: Commit what changed
         run: |
           git add card-index.json market-products.json deck-exclusives.json \
-            evolutions.json scan-index.json
+            evolutions.json
+          # The manifest only once its packs are uploaded.
+          if [ "${{ steps.packs.outcome }}" = success ]; then git add scan-packs.json; fi
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

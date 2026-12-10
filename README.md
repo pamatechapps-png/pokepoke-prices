@@ -39,9 +39,11 @@ and keeps one file per day.
   its names, written weekly by `evolutions.py` from the same
   cards-database.
 
-- `scan-index.json`: visual signatures (12×12 grey samples, no images)
-  of the Italian cards the app's bundled scan index lacks
-  (`scan-index-bundled.txt`), computed weekly by `scan_index.py` and
-  `build_scan_index.py` from [TCGdex](https://tcgdex.dev)'s card images.
+- `scan-packs.json`: the scanner's packs, assets of the release
+  [`scan-packs`](https://github.com/pamatechapps-png/pokepoke-prices/releases/tag/scan-packs):
+  visual signatures (12×12 grey samples) and perceptual hashes, no
+  images, of each region's cards (`intl`: Italian and English; `ja`),
+  with each file's size and SHA-256. `build_scan_index.py` updates them
+  weekly from [TCGdex](https://tcgdex.dev)'s card images.
 
 Prices are TCGplayer's (USD). Thanks to TCGCSV for making them available.

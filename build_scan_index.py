@@ -1,18 +1,30 @@
 #!/usr/bin/env python3
-"""Build PokePoke visual signatures and perceptual hashes from card images.
-Requires Pillow and NumPy.
+"""Build PokePoke's scan packs: visual signatures and perceptual hashes of a
+region's cards. Requires Pillow and NumPy.
+
+A region's languages share their prints' art and TCGdex ids, so one pack
+serves them all: an English card matches the Italian hashes (399 of 400 in
+a test of 2026-12-10). The international pack holds the Italian cards, then
+the English ones Italy never had.
 
 Each card's image comes from TCGdex, or from TCGplayer's product photo when
 TCGdex has none (all of Dragon Majesty, for one): the two give the same
 signature, 0.99 apart at most.
 
-Writes assets/scan-index/<language>.tsv.gz (id, signature) and
-<language>.hash.tsv.gz (id, 256-bit pHash as 64 hex digits).
+Writes <output>/<region>.tsv.gz (id, signature) and <region>.hash.tsv.gz
+(id, 256-bit pHash as 64 hex digits). The packs already there are kept:
+only cards they lack are downloaded. --manifest lists each file's size and
+SHA-256 for the app (scanPacksUri in lib/market_price_feeds.dart).
+
+    python3 build_scan_index.py intl ja --output packs --cache /tmp/scan-cache \
+        --manifest scan-packs.json
 """
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import gzip
+import hashlib
 from io import BytesIO
 import json
 import re
@@ -126,36 +138,81 @@ def printed_cards(language, card_index=None):
     return list(cards.values())
 
 
+# The card languages of each pack, the first one's print first.
+REGIONS = {"intl": ("it", "en"), "ja": ("ja",)}
+
+
+def region_cards(*languages):
+    """The cards of lists of rows, each id once, from the first list with it."""
+    cards = {}
+    for rows in languages:
+        for row in rows:
+            cards.setdefault(row["id"], row)
+    return list(cards.values())
+
+
+def read_pack(output, region):
+    """{card id: "signature\thash"} of the pack already in [output]."""
+    def rows(name):
+        path = output / name
+        if not path.exists():
+            return {}
+        return dict(line.split("\t") for line in gzip.decompress(path.read_bytes()).decode().splitlines())
+    signatures, hashes = rows(f"{region}.tsv.gz"), rows(f"{region}.hash.tsv.gz")
+    return {i: f"{signatures[i]}\t{hashes[i]}" for i in signatures.keys() & hashes.keys()}
+
+
+def write_manifest(path, output, regions):
+    """Each pack file's size and SHA-256; the date moves only when one changes."""
+    files = {}
+    for region in regions:
+        for name in (f"{region}.tsv.gz", f"{region}.hash.tsv.gz"):
+            body = (output / name).read_bytes()
+            files[name] = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+    previous = json.loads(path.read_text()) if path.exists() else {}
+    packs = {**previous.get("packs", {}), **files}
+    if packs == previous.get("packs"):
+        print("manifest unchanged")
+        return
+    day = datetime.now(timezone.utc).date().isoformat()
+    path.write_text(json.dumps({"date": day, "packs": packs}, indent=1, sort_keys=True) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("languages", nargs="+", choices=("it", "en", "ja"))
+    parser.add_argument("regions", nargs="+", choices=REGIONS)
     parser.add_argument("--workers", type=int, default=10)
-    parser.add_argument("--output", type=Path, default=Path("assets/scan-index"))
+    parser.add_argument("--output", type=Path, default=Path("packs"))
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     args.output.mkdir(parents=True, exist_ok=True)
-    for language in args.languages:
-        cards = printed_cards(language)
-        cache = args.cache / f"{language}.tsv"
+    for region in args.regions:
+        cards = region_cards(*(printed_cards(code) for code in REGIONS[region]))
+        cache = args.cache / f"{region}.tsv"
         # Lines without a hash come from before the pHash: downloaded again.
-        known = {card_id: code for card_id, code in (line.split("\t", 1) for line in
-                 cache.read_text().splitlines()) if "\t" in code} if cache.exists() else {}
+        known = read_pack(args.output, region)
+        if cache.exists():
+            known.update((card_id, code) for card_id, code in (line.split("\t", 1) for line in
+                         cache.read_text().splitlines()) if "\t" in code)
         pending = [row for row in cards if row["id"] not in known]
-        print(f"{language}: {len(known)} cached, {len(pending)} to download", flush=True)
+        print(f"{region}: {len(known)} known, {len(pending)} to download", flush=True)
         with cache.open("a", buffering=1) as journal, ThreadPoolExecutor(args.workers) as pool:
             for i, (card_id, code) in enumerate(pool.map(load_card, pending), 1):
                 if code is not None:
                     known[card_id] = code
                     journal.write(f"{card_id}\t{code}\n")
                 if i % 500 == 0:
-                    print(f"{language}: {i}/{len(pending)}, {len(known)} signatures", flush=True)
+                    print(f"{region}: {i}/{len(pending)}, {len(known)} signatures", flush=True)
         indexed = [(row["id"], *known[row["id"]].split("\t")) for row in cards if row["id"] in known]
-        for name, column in ((f"{language}.tsv.gz", 1), (f"{language}.hash.tsv.gz", 2)):
+        for name, column in ((f"{region}.tsv.gz", 1), (f"{region}.hash.tsv.gz", 2)):
             output = args.output / name
             rows = "".join(f"{entry[0]}\t{entry[column]}\n" for entry in indexed)
             output.write_bytes(gzip.compress(rows.encode(), mtime=0))
             print(f"{name}: {len(indexed)} indexed, {output.stat().st_size} bytes", flush=True)
+    if args.manifest:
+        write_manifest(args.manifest, args.output, args.regions)
 
 
 if __name__ == "__main__":
