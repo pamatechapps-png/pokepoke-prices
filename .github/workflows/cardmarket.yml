@@ -5,14 +5,16 @@ name: Cardmarket price guide
 
 on:
   schedule:
-    # The guide is rebuilt in the evening (CET); the morning run catches a
-    # late one.
-    - cron: "30 21 * * *"
-    - cron: "30 5 * * *"
+    # Cardmarket rebuilds the guide once a day at no fixed hour: every two
+    # hours keeps the app within two hours of it, whatever GitHub's delays.
+    - cron: "23 */2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# A slower run must not commit an older guide over a newer asset.
+concurrency: cardmarket
 
 jobs:
   collect:
@@ -20,10 +22,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 cardmarket.py
-      - name: Commit the new day
+      - name: Publish a new guide
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git add cardmarket
+          git add cardmarket cardmarket-guide.json
           git diff --cached --quiet && exit 0
+          # The asset before the index names it: the app downloads it once
+          # index.json carries the new SHA-256.
+          if ! git diff --cached --quiet -- cardmarket-guide.json; then
+            gh release view cardmarket-latest > /dev/null 2>&1 ||
+              gh release create cardmarket-latest --title "Cardmarket price guide" \
+                --notes "Today's Cardmarket Pokémon price guide (prices: Cardmarket)."
+            gh release upload cardmarket-latest cardmarket-guide.json.gz --clobber
+          fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "Cardmarket guide $(date -u +%F)"
