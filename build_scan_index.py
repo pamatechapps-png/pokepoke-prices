@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Build PokePoke visual signatures from card images. Requires Pillow and NumPy.
+"""Build PokePoke visual signatures and perceptual hashes from card images.
+Requires Pillow and NumPy.
 
 Each card's image comes from TCGdex, or from TCGplayer's product photo when
 TCGdex has none (all of Dragon Majesty, for one): the two give the same
 signature, 0.99 apart at most.
+
+Writes assets/scan-index/<language>.tsv.gz (id, signature) and
+<language>.hash.tsv.gz (id, 256-bit pHash as 64 hex digits).
 """
 import argparse
 import base64
@@ -41,6 +45,37 @@ def signature(image):
     return base64.b64encode(words).decode("ascii")
 
 
+# The pHash matches CardHash.kt: the top 60% of the card (art and name) on a
+# 128x128 grid, its bottom 20% faded to the mean, 4x4 means, a 32x32 DCT-II,
+# the 16x16 low frequencies without [0,0] plus [16,0], bits above the median.
+HASH_TOP = .6
+HASH_GRID = 128
+HASH_FADE = round(HASH_GRID * .2)
+_n = np.arange(32)
+DCT = np.sqrt(2 / 32) * np.cos(np.pi * (2 * _n[None, :] + 1) * _n[:, None] / 64)
+DCT[0] /= np.sqrt(2)
+
+
+def phash_grid(image):
+    """The card's top as the grid CardHash.kt samples from the camera."""
+    image = image.convert("L")
+    return np.asarray(image.resize(
+        (HASH_GRID, HASH_GRID), Image.Resampling.BOX,
+        box=(0, 0, image.width, image.height * HASH_TOP),
+    ), dtype=np.float64)
+
+
+def phash256(grid):
+    grid = np.array(grid, dtype=np.float64)
+    mean = grid.mean()
+    ramp = np.linspace(1, 0, HASH_FADE)
+    grid[-HASH_FADE:] = mean + (grid[-HASH_FADE:] - mean) * ramp[:, None]
+    small = grid.reshape(32, 4, 32, 4).mean(axis=(1, 3))
+    c = DCT @ small @ DCT.T
+    values = np.append(c[:16, :16].ravel()[1:], c[16, 0])
+    return np.packbits(values > np.median(values)).tobytes().hex().upper()
+
+
 def json_response(url):
     with urlopen(url, timeout=20) as response:
         return json.load(response)
@@ -65,7 +100,7 @@ def load_card(row):
         try:
             with urlopen(url, timeout=8) as response:
                 with Image.open(BytesIO(response.read(400_000))) as image:
-                    return card_id, signature(image)
+                    return card_id, f"{signature(image)}\t{phash256(phash_grid(image))}"
         except HTTPError as error:
             if error.code == 429:
                 time.sleep(2)
@@ -103,7 +138,9 @@ def main():
     for language in args.languages:
         cards = printed_cards(language)
         cache = args.cache / f"{language}.tsv"
-        known = dict(line.split("\t", 1) for line in cache.read_text().splitlines()) if cache.exists() else {}
+        # Lines without a hash come from before the pHash: downloaded again.
+        known = {card_id: code for card_id, code in (line.split("\t", 1) for line in
+                 cache.read_text().splitlines()) if "\t" in code} if cache.exists() else {}
         pending = [row for row in cards if row["id"] not in known]
         print(f"{language}: {len(known)} cached, {len(pending)} to download", flush=True)
         with cache.open("a", buffering=1) as journal, ThreadPoolExecutor(args.workers) as pool:
@@ -113,10 +150,12 @@ def main():
                     journal.write(f"{card_id}\t{code}\n")
                 if i % 500 == 0:
                     print(f"{language}: {i}/{len(pending)}, {len(known)} signatures", flush=True)
-        output = args.output / f"{language}.tsv.gz"
-        rows = [f"{row['id']}\t{known[row['id']]}\n" for row in cards if row["id"] in known]
-        output.write_bytes(gzip.compress("".join(rows).encode(), mtime=0))
-        print(f"{language}: {len(rows)} indexed, {output.stat().st_size} bytes", flush=True)
+        indexed = [(row["id"], *known[row["id"]].split("\t")) for row in cards if row["id"] in known]
+        for name, column in ((f"{language}.tsv.gz", 1), (f"{language}.hash.tsv.gz", 2)):
+            output = args.output / name
+            rows = "".join(f"{entry[0]}\t{entry[column]}\n" for entry in indexed)
+            output.write_bytes(gzip.compress(rows.encode(), mtime=0))
+            print(f"{name}: {len(indexed)} indexed, {output.stat().st_size} bytes", flush=True)
 
 
 if __name__ == "__main__":
