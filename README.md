@@ -1,6 +1,6 @@
 # PokePoke prices
 
-Daily TCGplayer prices of Pokémon cards (TCGplayer categories 3, English,
+Daily TCGplayer and Cardmarket prices of Pokémon cards (TCGplayer categories 3, English,
 and 85, Japanese), read by the PokePoke app for its price history.
 
 The data comes from TCGplayer through [TCGCSV](https://tcgcsv.com), whose
@@ -16,6 +16,12 @@ and keeps one file per day.
   `history/YYYY/YYYY-MM.json.gz`: the market price of every product in
   cents, compacted from the days above by `history.py` for the app's
   price history.
+
+- `cardmarket/YYYY/YYYY-MM-DD.json.gz`: Cardmarket's public Pokémon
+  [Price Guide](https://www.cardmarket.com/en/Pokemon/Data/Price-Guide)
+  of that day, as `{product: {printing: cents}}` (`normal` from `trend`,
+  `foil` from `trend-holo`), saved daily by `cardmarket.py`. Prices are
+  Cardmarket's (EUR).
 
 - `market-products.json` and `deck-exclusives.json`: the TCGplayer
   singles the app's market page ranks and the Deck Exclusives cards,
