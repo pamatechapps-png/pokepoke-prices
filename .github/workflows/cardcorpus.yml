@@ -1,0 +1,33 @@
+# Copy to .github/workflows/ of the public mirror repository, next to
+# cardcorpus.py and tool/mirror_index's publish.sh and publish_index.py at
+# its root.
+name: CardCorpus
+
+on:
+  schedule:
+    # CardCorpus publishes a release every week or two; TCGdex adds cards a
+    # few times a month.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prints:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cardcorpus.py mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
+      - run: python3 cardcorpus.py prints snapshot/*.zip /tmp/cards-database
+      - name: Commit what changed
+        run: |
+          git add card-prints.json
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Card prints $(date -u +%F)"
+          bash publish.sh
