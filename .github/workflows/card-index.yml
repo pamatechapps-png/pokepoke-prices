@@ -31,7 +31,7 @@ jobs:
         run: |
           gh release download scan-packs --dir packs --pattern '*.gz' || mkdir -p packs
           python3 build_scan_index.py intl ja --output packs --cache /tmp/scan-cache \
-            --manifest scan-packs.json
+            --manifest scan-packs.json --cards-database /tmp/cards-database
           [ -z "$(git status --porcelain -- scan-packs.json)" ] && exit 0
           gh release view scan-packs > /dev/null 2>&1 ||
             gh release create scan-packs --title "Scan packs" \
