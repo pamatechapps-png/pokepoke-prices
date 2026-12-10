@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build PokePoke visual signatures from TCGdex images. Requires Pillow and NumPy."""
+"""Build PokePoke visual signatures from card images. Requires Pillow and NumPy.
+
+Each card's image comes from TCGdex, or from TCGplayer's product photo when
+TCGdex has none (all of Dragon Majesty, for one): the two give the same
+signature, 0.99 apart at most.
+"""
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -41,13 +46,24 @@ def json_response(url):
         return json.load(response)
 
 
+CARD_INDEX = "https://raw.githubusercontent.com/pamatechapps-png/pokepoke-prices/main/card-index.json"
+
+
+def image_urls(row):
+    """The card's images, the first source first."""
+    source = row.get("image")
+    if source and source.startswith("https://assets.tcgdex.net/"):
+        yield f"{source}/low.webp"
+        yield f"{source}/low.png"
+    if product := row.get("tcgplayer"):
+        yield f"https://tcgplayer-cdn.tcgplayer.com/product/{product}_in_400x400.jpg"
+
+
 def load_card(row):
-    card_id, source = row["id"], row.get("image")
-    if not source or not source.startswith("https://assets.tcgdex.net/"):
-        return card_id, None
-    for extension in ("webp", "png"):
+    card_id = row["id"]
+    for url in image_urls(row):
         try:
-            with urlopen(f"{source}/low.{extension}", timeout=8) as response:
+            with urlopen(url, timeout=8) as response:
                 with Image.open(BytesIO(response.read(400_000))) as image:
                     return card_id, signature(image)
         except HTTPError as error:
@@ -58,13 +74,21 @@ def load_card(row):
     return card_id, None
 
 
-def printed_cards(language):
-    """TCGdex's cards with an image, but TCG Pocket's (digital only)."""
+def printed_cards(language, card_index=None):
+    """TCGdex's cards with an image of their own or a TCGplayer product, but
+    TCG Pocket's (digital only). card_index: card-index.json, read from the
+    public repository when it is not a local file."""
     pocket = re.compile(r"^(?:A[0-9]+[a-z]?|B[0-9]+[a-z]?|P-[AB])$")
-    return list({
-        row["id"]: row for row in json_response(f"https://api.tcgdex.net/v2/{language}/cards")
-        if row.get("image") and not pocket.fullmatch(row["id"].rsplit("-", 1)[0])
-    }.values())
+    path = Path(card_index or "card-index.json")
+    index = json.loads(path.read_text()) if path.exists() else json_response(CARD_INDEX)
+    cards = {}
+    for row in json_response(f"https://api.tcgdex.net/v2/{language}/cards"):
+        if pocket.fullmatch(row["id"].rsplit("-", 1)[0]):
+            continue
+        product = index["cards"].get(row["id"], {}).get("thirdParty", {}).get("tcgplayer")
+        if row.get("image") or product:
+            cards[row["id"]] = {**row, "tcgplayer": product}
+    return list(cards.values())
 
 
 def main():
