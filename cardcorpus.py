@@ -143,7 +143,7 @@ def tcgdex_sets(checkout):
     return found
 
 
-def prints(snapshot, checkout):
+def match_cards(snapshot, checkout):
     archive = zipfile.ZipFile(snapshot)
     root = next(name for name in archive.namelist() if name.endswith("/v1/index.json"))[:-len("index.json")]
     day = re.search(r"(\d{4}-\d{2}-\d{2})/v1/$", root).group(1)
@@ -157,8 +157,10 @@ def prints(snapshot, checkout):
             data = json.loads(archive.read(name))
             sets[data["id"]] = data
     sold = defaultdict(set)
+    marketplaces = {}
     for set_id in load("marketplaces.json")["sets"]:
-        for card_id, row in load(f"marketplaces/{set_id}.json")["cards"].items():
+        marketplaces[set_id] = load(f"marketplaces/{set_id}.json")["cards"]
+        for card_id, row in marketplaces[set_id].items():
             for market in MARKETS:
                 for product in row.get(market, []):
                     sold[(market, product)].add((set_id, card_id))
@@ -209,6 +211,15 @@ def prints(snapshot, checkout):
                     methods[card_language][method] += 1
                 else:
                     methods[card_language]["none"] += 1
+
+    return archive, root, day, sets, marketplaces, found, methods
+
+
+def prints(snapshot, checkout):
+    archive, root, day, sets, _, found, methods = match_cards(snapshot, checkout)
+
+    def load(name):
+        return json.loads(archive.read(root + name))
 
     cards = {(set_id, card["id"]): card for set_id, data in sets.items() for card in data["cards"]}
     paintings = {cards[print_]["painting"]["id"] for prints_ in found.values()

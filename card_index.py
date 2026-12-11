@@ -21,13 +21,13 @@ prices the card with. The app reads the file from the public repository
 (cardIndexUri in lib/market_price_feeds.dart).
 
     git clone --depth 1 https://github.com/tcgdex/cards-database
-    python3 card_index.py cards-database
+    python3 card_index.py cards-database --snapshot cardcorpus-dataset.zip
 """
 from datetime import datetime, timezone
+import argparse
 import json
 from pathlib import Path
 import re
-import sys
 
 from cardmarket_fixes import download_catalog, fixes
 
@@ -92,13 +92,15 @@ def translations(checkout):
                    if field in italian}}
 
 
-def main(checkout, target="card-index.json", catalog=None):
+def main(checkout, target="card-index.json", catalog=None, snapshot=None):
+    if not snapshot:
+        raise ValueError("a CardCorpus snapshot is required to build the card index")
     index = {
         "cards": cards(checkout),
         "sets": release_dates(checkout),
         "translations": translations(checkout),
         "cardmarketFixes": dict(sorted(fixes(checkout, json.loads(
-            Path(catalog).read_text()) if catalog else download_catalog())[0].items())),
+            Path(catalog).read_text()) if catalog else download_catalog(), snapshot)[0].items())),
     }
     found = index["cards"]
     if len(found) < 20000:
@@ -120,4 +122,10 @@ def main(checkout, target="card-index.json", catalog=None):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("checkout")
+    parser.add_argument("target", nargs="?", default="card-index.json")
+    parser.add_argument("catalog", nargs="?")
+    parser.add_argument("--snapshot", required=True)
+    args = parser.parse_args()
+    main(args.checkout, args.target, args.catalog, args.snapshot)

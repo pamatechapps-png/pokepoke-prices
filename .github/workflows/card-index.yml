@@ -1,5 +1,5 @@
 # Copy to .github/workflows/ of the public mirror repository, next to
-# card_index.py, cardmarket_fixes.py, products.py, evolutions.py,
+# card_index.py, cardmarket_fixes.py, cardcorpus.py, products.py, evolutions.py,
 # build_scan_index.py and tool/mirror_index's publish.sh and
 # publish_index.py at its root.
 name: Card index
@@ -19,7 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
-      - run: python3 card_index.py /tmp/cards-database
+      - name: Download the latest mirrored CardCorpus snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --limit 1000 --json tagName --jq '[.[].tagName | select(startswith("cardcorpus-"))] | sort | last')
+          test -n "$tag"
+          mkdir -p /tmp/cardcorpus
+          gh release download "$tag" --dir /tmp/cardcorpus --pattern '*.zip' --pattern SHA256SUMS
+          (cd /tmp/cardcorpus && sha256sum -c SHA256SUMS)
+      - run: python3 card_index.py /tmp/cards-database --snapshot /tmp/cardcorpus/*.zip
       - run: python3 products.py /tmp/cards-database
       - run: python3 evolutions.py /tmp/cards-database
       - run: pip install pillow numpy

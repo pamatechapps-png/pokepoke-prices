@@ -23,7 +23,11 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cardcorpus"))
+from cardcorpus import match_cards, number as card_number
 
 CATALOG = ("https://downloads.s3.cardmarket.com/productCatalog/productList/"
            "products_singles_6.json")
@@ -89,7 +93,7 @@ def split(product_name):
     return name, {norm(part) for part in rest.rstrip("]").split(" | ") if rest}
 
 
-def fixes(checkout, catalog):
+def fixes(checkout, catalog, snapshot=None):
     products = {p["idProduct"]: p for p in catalog["products"]}
     by_expansion = defaultdict(list)
     for p in products.values():
@@ -121,7 +125,46 @@ def fixes(checkout, catalog):
             # Same name, attacks translated differently: likely right.
             continue
         found[card_id] = [linked, right]
+    if snapshot:
+        # Include the same first-variant product that card_index.py publishes.
+        from card_index import cards as indexed_cards
+        indexed = indexed_cards(checkout)
+        counts = Counter(card["thirdParty"].get("cardmarket") for card in indexed.values())
+        archive, _, _, _, marketplaces, matched, _ = match_cards(snapshot, checkout)
+        archive.close()
+        corpus = {}
+        for (set_id, local_id), (corpus_set, corpus_id) in matched["data"].items():
+            card_id = f"{set_id}-{local_id}"
+            linked = indexed[card_id]["thirdParty"].get("cardmarket")
+            candidates = {p for p in marketplaces.get(corpus_set, {}).get(corpus_id, {}).get("cardmarket", [])
+                          if p in products}
+            if linked and card_number(local_id) == card_number(corpus_id) and len(candidates) == 1:
+                corpus[card_id] = (linked, candidates.pop())
+        corpus_fixes(found, reasons, counts, corpus)
     return found, reasons
+
+
+def corpus_fixes(found, reasons, counts, corpus):
+    """Correct from CardCorpus ({card id: (linked, its one product)}) the
+    cards whose product is shared, or taken by a fix from the card TCGdex
+    gave it to: when TCGdex swaps two products, only one of them is shared,
+    and fixing it alone leaves both cards with the other's. Elsewhere
+    CardCorpus is not trusted over TCGdex (its 30th-c products are wrong)."""
+    done = set()
+    while True:
+        taken = {right for _, right in found.values() if right}
+        todo = [card_id for card_id, (linked, _) in corpus.items()
+                if card_id not in done and (counts[linked] > 1 or linked in taken)]
+        if not todo:
+            return
+        for card_id in todo:
+            done.add(card_id)
+            linked, right = corpus[card_id]
+            if right != linked:
+                found[card_id] = [linked, right]
+                reasons["cardcorpus"] += 1
+            else:
+                found.pop(card_id, None)
 
 
 def download_catalog():
