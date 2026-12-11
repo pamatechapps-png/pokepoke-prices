@@ -24,7 +24,8 @@ are not in the zip.
         ones.
 
         A group is one card printed again: in other languages, or reprinted
-        (a CardCorpus painting's "cards"). A TCGdex card is looked for in the
+        (a CardCorpus painting's "cards"); a card printed once is a group of
+        its own, for its picture. A TCGdex card is looked for in the
         CardCorpus catalogs of its set's language: by its TCGplayer and
         Cardmarket products (the number settles a product two cards share,
         or one TCGdex links to the card beside it), then by number in the
@@ -237,6 +238,11 @@ def prints(snapshot, checkout):
                 for position, card in enumerate(group):
                     place[(card["set"], card["id"])] = (len(groups), position)
                 groups.append([(card["set"], card["id"]) for card in group])
+    # A card printed once is its own group: the app shows its picture when
+    # TCGdex has none.
+    for print_ in sorted({print_ for prints_ in found.values() for print_ in prints_.values()} - place.keys()):
+        place[print_] = (len(groups), 0)
+        groups.append([print_])
     used = sorted({set_id for group in groups for set_id, _ in group})
     index = {set_id: position for position, set_id in enumerate(used)}
     return {
