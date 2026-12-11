@@ -10,7 +10,9 @@ TCGdex links wrongly (cardmarket_fixes.py).
     {"date": day,
      "cards": {card id: {"thirdParty": {"cardmarket", "tcgplayer"},
                          "category", "rarity", "hp", "types", "stage",
-                         "suffix", "trainerType", "energyType"}},
+                         "suffix", "trainerType", "energyType",
+                         "illustrator", "dexId"}},
+     "sets": {set id: release date},
      "translations": {"it": {field: {English value: Italian value}}},
      "cardmarketFixes": {card id: [wrong product, right product or null]}}
 
@@ -29,7 +31,8 @@ import sys
 
 from cardmarket_fixes import download_catalog, fixes
 
-TEXT = ("category", "rarity", "stage", "suffix", "trainerType", "energyType")
+TEXT = ("category", "rarity", "stage", "suffix", "trainerType", "energyType",
+        "illustrator")
 
 
 def first(blocks, key):
@@ -53,6 +56,8 @@ def card(source):
         found["hp"] = int(hp.group(1))
     if types := re.search(r"^\ttypes:\s*\[([^\]]*)\]", source, re.M):
         found["types"] = re.findall(r'"([^"]+)"', types.group(1))
+    if dex := re.search(r"^\tdexId:\s*\[([^\]]*)\]", source, re.M):
+        found["dexId"] = [int(value) for value in re.findall(r"\d+", dex.group(1))]
     return found
 
 
@@ -69,6 +74,18 @@ def cards(checkout):
     return dict(sorted(found.items()))
 
 
+def release_dates(checkout):
+    """Set id: release date, so the app lists a set's cards in time."""
+    found = {}
+    for set_file in Path(checkout, "data").glob("*/*.ts"):
+        source = set_file.read_text(encoding="utf-8")
+        set_id = re.search(r'\bid:\s*"([^"]+)"', source)
+        date = re.search(r'^\treleaseDate:\s*"(\d{4}-\d\d-\d\d)"', source, re.M)
+        if set_id and date:
+            found[set_id.group(1)] = date.group(1)
+    return dict(sorted(found.items()))
+
+
 def translations(checkout):
     italian = json.loads(Path(checkout, "meta/translations/it.json").read_text())
     return {"it": {field: italian[field] for field in (*TEXT, "types")
@@ -78,6 +95,7 @@ def translations(checkout):
 def main(checkout, target="card-index.json", catalog=None):
     index = {
         "cards": cards(checkout),
+        "sets": release_dates(checkout),
         "translations": translations(checkout),
         "cardmarketFixes": dict(sorted(fixes(checkout, json.loads(
             Path(catalog).read_text()) if catalog else download_catalog())[0].items())),
@@ -88,6 +106,8 @@ def main(checkout, target="card-index.json", catalog=None):
     charizard = found.get("sv03.5-006", {})
     assert charizard.get("thirdParty") == {"cardmarket": 733601, "tcgplayer": 502558}, charizard
     assert charizard.get("hp") == 330 and charizard.get("types") == ["Fire"], charizard
+    assert charizard.get("illustrator") == "PLANETA Mochizuki", charizard
+    assert charizard.get("dexId") == [6] and index["sets"].get("sv03.5") == "2023-09-22"
     assert index["cardmarketFixes"].get("swsh1-140", [None])[0] == 427236
     path = Path(target)
     if path.exists() and {**json.loads(path.read_text()), "date": None} == {**index, "date": None}:
