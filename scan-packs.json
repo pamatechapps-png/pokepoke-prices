@@ -1,21 +1,21 @@
 {
- "date": "2026-12-11T16:11:55Z",
+ "date": "2026-12-11T17:02:40Z",
  "packs": {
   "intl.hash.tsv.gz": {
-   "bytes": 856593,
-   "sha256": "18f157168e82a9f5439c7d4891cb16b042436fb8cb37788b98ec62e5cf9ffe52"
+   "bytes": 856669,
+   "sha256": "a2dcaac940b6665de569ed631e2237547ba46bd7fc1e5ae96af9b53f835f165d"
   },
   "intl.tsv.gz": {
-   "bytes": 6178727,
-   "sha256": "ef301b20088ca4e2bd27c8d51d77a244ede594ac8ab10aebaeb713d81d666999"
+   "bytes": 6179300,
+   "sha256": "09192ede8a0f90a153039f8974edae092e0f10a54b93f0a9927f60c49b7ace30"
   },
   "ja.hash.tsv.gz": {
-   "bytes": 520361,
-   "sha256": "b3efcd93b67e1b4a86c1c83b7e75b2cb3668f37a92f72633c9403810a1fbf0a2"
+   "bytes": 534180,
+   "sha256": "79a109fa71dfbab18263b32ba6301f9f4bd20c67f39031c0e49c5888b72d8d11"
   },
   "ja.tsv.gz": {
-   "bytes": 3735591,
-   "sha256": "b920bd10cfcd15a8a014f669c21109740496943260e6555fb55fe3f46083dcea"
+   "bytes": 3835913,
+   "sha256": "fce3820b37122f2139a82b7d4a896826299958375c78a7320272c5349d1ca72d"
   }
  }
 }
