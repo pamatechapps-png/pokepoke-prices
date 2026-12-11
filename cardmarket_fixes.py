@@ -105,7 +105,8 @@ def fixes(checkout, catalog, snapshot=None):
         if product is None or not attacks:
             continue
         product_name, product_attacks = split(product["name"])
-        if attacks & product_attacks:
+        # A LEGEND's top half: Cardmarket names no attacks, only "[Top]".
+        if attacks & product_attacks or product_attacks == {"top"}:
             continue
         # Cardmarket adds "Lv.43", "δ Delta Species" or "[4]" to names.
         candidates = [
