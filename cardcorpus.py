@@ -17,7 +17,9 @@ are not in the zip.
         {"date": snapshot day,
          "sets": [[CardCorpus set id, name as printed, language]],
          "groups": [[[set index, CardCorpus card id, picture id or null]]],
-         "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}}}
+         "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}},
+         "logos": {"sets": {TCGdex Asian set id: picture id},
+                   "series": {TCGdex Asian series id: picture id}}}
 
         TCGdex ids are unique within a folder: "data" holds the international
         cards, "data-asia" the Japanese, Chinese, Korean, Thai and Indonesian
@@ -120,7 +122,7 @@ def tcgdex_sets(checkout):
         found[folder] = {}
         for set_file in sorted(Path(checkout, folder).glob("*/*.ts")):
             source = set_file.read_text(encoding="utf-8")
-            set_id = re.search(r"\bid:\s*['\"]([^'\"]+)['\"]", source)
+            set_id = re.search(r"^(?:\t| {4})id:\s*['\"]([^'\"]+)['\"]", source, re.M)
             cards = set_file.with_suffix("")
             if not set_id or not cards.is_dir():
                 continue
@@ -216,6 +218,63 @@ def match_cards(snapshot, checkout):
     return archive, root, day, sets, marketplaces, found, methods
 
 
+def logos(checkout, sets, found):
+    """The pictures of TCGdex's Asian sets and series, which TCGdex has none
+    of: a set has the logo (else the symbol) of the CardCorpus set most of
+    its cards were found in, else of the Japanese one with its id as code,
+    else with its Japanese name; a series the one of its first set with one."""
+    votes = defaultdict(Counter)
+    for (set_id, _), (corpus_set, _) in found["data-asia"].items():
+        votes[set_id][corpus_set] += 1
+    by_code = defaultdict(list)
+    for corpus_set, data in sets.items():
+        if data.get("code") and corpus_set.startswith("japanese/"):
+            by_code[data["code"].lower()].append(corpus_set)
+
+    def logo(corpus_set):
+        return sets[corpus_set].get("logo") or sets[corpus_set].get("symbol")
+
+    def norm(name):
+        return re.sub(r"[\s.…・、!！]", "", name or "").lower()
+
+    by_name = defaultdict(list)
+    for corpus_set, data in sets.items():
+        if corpus_set.startswith("japanese/"):
+            by_name[norm(data.get("name"))].append(corpus_set)
+
+    def top_id(path):
+        found_id = re.search(r"^(?:\t| {4})id:\s*['\"]([^'\"]+)['\"]", path.read_text(encoding="utf-8"), re.M)
+        return found_id and found_id.group(1)
+
+    def japanese(path):
+        name = re.search(r"\bja:\s*['\"]([^'\"]+)['\"]", path.read_text(encoding="utf-8"))
+        return norm(name and name.group(1))
+
+    set_files = {serie_file: sorted(serie_file.with_suffix("").glob("*.ts"))
+                 for serie_file in sorted(Path(checkout, "data-asia").glob("*.ts"))}
+    # A name TCGdex gives several sets (by mistake) tells none of them.
+    names = Counter(japanese(set_file) for files in set_files.values() for set_file in files)
+    result = {"sets": {}, "series": {}}
+    for serie_file, files in set_files.items():
+        serie = top_id(serie_file)
+        own = []
+        for set_file in files:
+            set_id = top_id(set_file)
+            coded = by_code.get((set_id or "").lower(), [])
+            named = by_name.get(japanese(set_file), []) if names[japanese(set_file)] == 1 else []
+            corpus_set = (votes[set_id].most_common(1)[0][0] if votes[set_id]
+                          else coded[0] if len(coded) == 1
+                          else named[0] if len(named) == 1 else None)
+            if corpus_set and logo(corpus_set):
+                result["sets"][set_id] = logo(corpus_set)
+                own.append(corpus_set)
+        if serie and serie != "null" and own:
+            first = min(own, key=lambda corpus_set: (sets[corpus_set].get("released") or {}).get("date") or "9999")
+            result["series"][serie] = logo(first)
+    result["sets"] = dict(sorted(result["sets"].items()))
+    return result
+
+
 def picture(card):
     """The id of a card's picture on CardCorpus's image mirror (index.json's
     `pictures` recipe), None without one."""
@@ -254,6 +313,7 @@ def prints(snapshot, checkout):
                            for (set_id, card_id), print_ in sorted(prints_.items())
                            if print_ in place}
                   for folder, prints_ in found.items()},
+        "logos": logos(checkout, sets, found),
         "matched": {language: dict(sorted(counted.items())) for language, counted in sorted(methods.items())},
     }
 
