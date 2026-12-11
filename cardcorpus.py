@@ -16,7 +16,7 @@ are not in the zip.
 
         {"date": snapshot day,
          "sets": [[CardCorpus set id, name as printed, language]],
-         "groups": [[[set index, CardCorpus card id]]],
+         "groups": [[[set index, CardCorpus card id, picture id or null]]],
          "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}}}
 
         TCGdex ids are unique within a folder: "data" holds the international
@@ -215,6 +215,12 @@ def match_cards(snapshot, checkout):
     return archive, root, day, sets, marketplaces, found, methods
 
 
+def picture(card):
+    """The id of a card's picture on CardCorpus's image mirror (index.json's
+    `pictures` recipe), None without one."""
+    return ((card.get("picture") or {}).get("front") or {}).get("image")
+
+
 def prints(snapshot, checkout):
     archive, root, day, sets, _, found, methods = match_cards(snapshot, checkout)
 
@@ -236,7 +242,8 @@ def prints(snapshot, checkout):
     return {
         "date": day,
         "sets": [[set_id, sets[set_id]["name"], sets[set_id]["language"]] for set_id in used],
-        "groups": [[[index[set_id], card_id] for set_id, card_id in group] for group in groups],
+        "groups": [[[index[set_id], card_id, picture(cards.get((set_id, card_id), {}))]
+                    for set_id, card_id in group] for group in groups],
         "cards": {folder: {f"{set_id}-{card_id}": list(place[print_])
                            for (set_id, card_id), print_ in sorted(prints_.items())
                            if print_ in place}
