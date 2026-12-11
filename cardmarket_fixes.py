@@ -27,7 +27,8 @@ import sys
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cardcorpus"))
-from cardcorpus import match_cards, number as card_number
+from cardcorpus import (MARKETS, match_cards, number as card_number, pair_variants,
+                        tcgdex_variants, variant_id)
 
 CATALOG = ("https://downloads.s3.cardmarket.com/productCatalog/productList/"
            "products_singles_6.json")
@@ -93,6 +94,12 @@ def split(product_name):
     return name, {norm(part) for part in rest.rstrip("]").split(" | ") if rest}
 
 
+def names(product, name):
+    """Whether a Cardmarket product is of the card named [name]: Cardmarket
+    adds "Lv.43", "LV.X", "δ Delta Species" or "[4]" to names."""
+    return norm(split(product["name"])[0]).startswith(norm(name))
+
+
 def fixes(checkout, catalog, snapshot=None):
     products = {p["idProduct"]: p for p in catalog["products"]}
     by_expansion = defaultdict(list)
@@ -108,11 +115,9 @@ def fixes(checkout, catalog, snapshot=None):
         # A LEGEND's top half: Cardmarket names no attacks, only "[Top]".
         if attacks & product_attacks or product_attacks == {"top"}:
             continue
-        # Cardmarket adds "Lv.43", "δ Delta Species" or "[4]" to names.
         candidates = [
             p for p in by_expansion[product["idExpansion"]]
-            if norm(split(p["name"])[0]).startswith(norm(name))
-            and attacks & split(p["name"])[1]
+            if names(p, name) and attacks & split(p["name"])[1]
         ]
         if candidates:
             # ponytail: several versions of the right card (stamps, full
@@ -166,6 +171,47 @@ def corpus_fixes(found, reasons, counts, corpus):
                 reasons["cardcorpus"] += 1
             else:
                 found.pop(card_id, None)
+
+
+def variant_fixes(checkout, catalog, snapshot):
+    """The products CardCorpus prices TCGdex's variants with where TCGdex
+    links none or another: {card id/variant id: [TCGdex's product or None,
+    CardCorpus's]} of Cardmarket, then of TCGplayer. The variant id is
+    TCGdex's variantId. A variant whose CardCorpus Cardmarket product is not
+    named as the card is left as it is: CardCorpus's 30th-c products are
+    other cards'."""
+    products = {p["idProduct"]: p for p in catalog["products"]}
+    # ponytail: matches the cards again after fixes() (about 15 s a week);
+    # pass match_cards' result to both if the weekly run gets slow.
+    archive, _, _, sets, marketplaces, matched, _ = match_cards(snapshot, checkout)
+    archive.close()
+    corpus = {(set_id, card["id"]): card.get("variants") or []
+              for set_id, data in sets.items() for card in data["cards"]}
+    files = {}
+    for set_file in Path(checkout, "data").glob("*/*.ts"):
+        set_id = re.search(r'\bid:\s*"([^"]+)"', set_file.read_text(encoding="utf-8"))
+        if set_id and set_file.with_suffix("").is_dir():
+            for card_file in set_file.with_suffix("").glob("*.ts"):
+                files[set_id.group(1), card_file.stem] = card_file
+    found = {market: {} for market in MARKETS}
+    for (set_id, local_id), (corpus_set, corpus_id) in sorted(matched["data"].items()):
+        if (set_id, local_id) not in files:
+            continue
+        source = files[set_id, local_id].read_text(encoding="utf-8")
+        name = (english_names(source) or [None])[0]
+        ours = tcgdex_variants(source)
+        priced = marketplaces.get(corpus_set, {}).get(corpus_id, {}).get("variants", {})
+        for variant, theirs in zip(ours, pair_variants(ours, corpus[corpus_set, corpus_id])):
+            row = priced.get(theirs) or {}
+            named = products.get((row.get("cardmarket") or {}).get("product"))
+            if row.get("cardmarket") and not (name and named and names(named, name)):
+                continue
+            for market in MARKETS:
+                right = (row.get(market) or {}).get("product")
+                wrong = variant["thirdParty"].get(market)
+                if right and right != wrong:
+                    found[market][f"{set_id}-{local_id}/{variant_id(variant)}"] = [wrong, right]
+    return found["cardmarket"], found["tcgplayer"]
 
 
 def download_catalog():

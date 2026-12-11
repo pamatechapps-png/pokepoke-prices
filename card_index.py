@@ -14,10 +14,16 @@ TCGdex links wrongly (cardmarket_fixes.py).
                          "illustrator", "dexId"}},
      "sets": {set id: release date},
      "translations": {"it": {field: {English value: Italian value}}},
-     "cardmarketFixes": {card id: [wrong product, right product or null]}}
+     "cardmarketFixes": {card id: [wrong product, right product or null],
+                         card id/variantId: [TCGdex's product or null,
+                                             right product]},
+     "tcgplayerFixes": {card id/variantId: [TCGdex's product or null,
+                                            right product]}}
 
 The products are the first of the card or its variants, the ones TCGdex
-prices the card with. The app reads the file from the public repository
+prices the card with. A variant's fix (cardmarket_fixes.variant_fixes) is
+the product CardCorpus prices it with, where TCGdex links none or another.
+The app reads the file from the public repository
 (cardIndexUri in lib/market_price_feeds.dart).
 
     git clone --depth 1 https://github.com/tcgdex/cards-database
@@ -29,7 +35,7 @@ import json
 from pathlib import Path
 import re
 
-from cardmarket_fixes import download_catalog, fixes
+from cardmarket_fixes import download_catalog, fixes, variant_fixes
 
 TEXT = ("category", "rarity", "stage", "suffix", "trainerType", "energyType",
         "illustrator")
@@ -95,12 +101,14 @@ def translations(checkout):
 def main(checkout, target="card-index.json", catalog=None, snapshot=None):
     if not snapshot:
         raise ValueError("a CardCorpus snapshot is required to build the card index")
+    catalog = json.loads(Path(catalog).read_text()) if catalog else download_catalog()
+    cardmarket, tcgplayer = variant_fixes(checkout, catalog, snapshot)
     index = {
         "cards": cards(checkout),
         "sets": release_dates(checkout),
         "translations": translations(checkout),
-        "cardmarketFixes": dict(sorted(fixes(checkout, json.loads(
-            Path(catalog).read_text()) if catalog else download_catalog(), snapshot)[0].items())),
+        "cardmarketFixes": dict(sorted({**fixes(checkout, catalog, snapshot)[0], **cardmarket}.items())),
+        "tcgplayerFixes": dict(sorted(tcgplayer.items())),
     }
     found = index["cards"]
     if len(found) < 20000:
@@ -118,7 +126,8 @@ def main(checkout, target="card-index.json", catalog=None, snapshot=None):
     day = datetime.now(timezone.utc).date().isoformat()
     path.write_text(json.dumps({"date": day, **index}, ensure_ascii=False,
                                separators=(",", ":")) + "\n")
-    print(f"{day}: {len(found)} cards, {len(index['cardmarketFixes'])} Cardmarket fixes")
+    print(f"{day}: {len(found)} cards, {len(index['cardmarketFixes'])} Cardmarket fixes, "
+          f"{len(index['tcgplayerFixes'])} TCGplayer fixes")
 
 
 if __name__ == "__main__":

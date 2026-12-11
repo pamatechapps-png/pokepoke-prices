@@ -62,6 +62,16 @@ VARIANTS = {"dark": ("ダーク", "暗い", "わるい"), "light": ("ライト",
             "shining": ("輝く", "ひかる")}
 
 
+# CardCorpus's finish of a TCGdex variant's type and foil, and edition of its
+# subtype.
+TYPES = {"normal": "non_holo", "holo": "holo", "reverse": "reverse_holo"}
+FOILS = {"pokeball": "poke_ball", "masterball": "master_ball", "cosmos": "cosmos_holo",
+         "energy": "energy_symbol", "cracked-ice": "cracked_ice_holo", "tinsel": "tinsel_holo",
+         "mirror": "mirror_holo"}
+EDITIONS = {"unlimited": "unlimited", "shadowless": "shadowless",
+            "1999-2000-copyright": "fossil_1999_2000_print", "no-e-reader": "no_e_reader"}
+
+
 def gh(*args):
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
@@ -233,6 +243,92 @@ def tcgdex_sets(checkout):
                     card_traits(card, card_language))
             found[folder][set_id] = (language, codes, name and norm(name), products)
     return found
+
+
+def variant_id(variant):
+    """TCGdex's variantId of a variant: a hash of its type, subtype, size,
+    stamps and foil in English (server/compiler/utils/variantUtil.ts)."""
+    fields = {**variant, "size": variant.get("size") or "standard"}
+    text = "|".join("".join(sorted(value)) if isinstance(value, list) else str(value)
+                    for key, value in sorted(fields.items())
+                    if key in ("type", "subtype", "size", "stamp", "foil") and value is not None)
+    code = 0
+    for char in text:
+        code = code * 31 + ord(char)
+    digits = ""
+    while True:
+        code, digit = divmod(code, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[digit] + digits
+        if not code:
+            return digits
+
+
+def tcgdex_variants(source):
+    """The variants of a TCGdex card file, in order: {type, subtype, size,
+    stamp, foil, thirdParty: {market: product}}; [] without a list of them."""
+    # ponytail: brackets counted in the TypeScript, as the other readers here
+    # use regexes; a bracket inside a string or comment of the list would
+    # cut it short. A TypeScript parser if TCGdex ever writes one.
+    start = re.search(r"^\tvariants:\s*\[", source, re.M)
+    if not start:
+        return []
+    depth, end = 1, start.end()
+    while depth and end < len(source):
+        depth += {"[": 1, "]": -1}.get(source[end], 0)
+        end += 1
+    found, depth = [], 0
+    for position, char in enumerate(source[start.end():end - 1]):
+        if char == "{" and depth == 0:
+            begin = position
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if char == "}" and depth == 0:
+            block = source[start.end() + begin:start.end() + position + 1]
+
+            def text(key):
+                value = re.search(rf"""\b{key}:\s*['"]([^'"]+)['"]""", block)
+                return value and value.group(1)
+            stamps = re.search(r"\bstamp:\s*\[([^\]]*)\]", block)
+            products = re.search(r"thirdParty:\s*\{([^}]*)\}", block)
+            found.append({
+                "type": text("type"), "subtype": text("subtype"), "size": text("size"),
+                "stamp": re.findall(r"""['"]([^'"]+)['"]""", stamps.group(1)) if stamps else None,
+                "foil": text("foil"),
+                "thirdParty": {market: int(value) for market, value in re.findall(
+                    r"\b(cardmarket|tcgplayer):\s*(\d+)", products.group(1))} if products else {}})
+    return found
+
+
+def pair_variants(ours, theirs):
+    """The CardCorpus variant (its id) of each TCGdex variant of a card: the
+    only one left of its finish, edition and stamps, else None. A jumbo, an
+    unknown foil or subtype and a stamp CardCorpus names otherwise pair none."""
+    def stamp(name):
+        return re.sub(r"[^a-z0-9]", "", name.lower().replace("stamp", ""))
+
+    used, paired = set(), []
+    for variant in ours:
+        stamps = [stamp(name) for name in variant["stamp"] or [] if name != "1st-edition"]
+        finish = FOILS.get(variant["foil"]) if variant["foil"] else TYPES.get(variant["type"])
+        if finish == "cosmos_holo" and variant["type"] == "reverse":
+            finish = "reverse_cosmos_holo"
+        edition = ("first_edition" if "1st-edition" in (variant["stamp"] or [])
+                   else EDITIONS.get(variant["subtype"]))
+        known = not variant["subtype"] or variant["subtype"] in EDITIONS
+        hits = [their for their in theirs
+                if their["id"] not in used and their.get("finish") == finish and their.get("role") != "error"
+                and (all(name in stamp(their["stamp"]) for name in stamps) if their.get("stamp") and stamps
+                     else not their.get("stamp") and not stamps)
+                and (their.get("edition") == edition
+                     or edition is None and their.get("edition") in (None, "unlimited"))]
+        if len(hits) > 1:
+            # An unlimited card's edition is not written: the exact one first.
+            hits = [their for their in hits if their.get("edition") == edition] or hits
+        if finish and known and len(hits) == 1 and (variant["size"] or "standard") == "standard":
+            used.add(hits[0]["id"])
+            paired.append(hits[0]["id"])
+        else:
+            paired.append(None)
+    return paired
 
 
 def match_cards(snapshot, checkout):
