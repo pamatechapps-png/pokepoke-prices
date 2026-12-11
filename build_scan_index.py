@@ -9,8 +9,13 @@ the English ones Italy never had.
 
 Each card's image comes from TCGdex, or from TCGplayer's product photo when
 TCGdex has none (all of Dragon Majesty, for one): the two give the same
-signature, 0.99 apart at most. TCGdex has images for 4,010 of its 13,361
-Japanese cards: the others' products are TCGdex's own links (data-asia of a
+signature, 0.99 apart at most. A card with neither takes CardCorpus's
+picture of its print (card-prints.json, tool/cardcorpus): 159 cards on
+2026-12-11, SV-P promos and trainer kits mostly. Of 80 cards with a TCGdex
+image too, the signatures scored 0.88 at least (0.999 median, the scanner
+takes 0.70) and the pHashes were 36 bits apart at most (8 median), another
+card's 84 at least. TCGdex has images for 4,010 of its 13,361 Japanese
+cards: the others' products are TCGdex's own links (data-asia of a
 cards-database checkout), then TCGplayer's Japanese singles of the same set
 and number (TCGCSV's category 85, about 460 requests), 12,872 cards in all
 on 2026-12-10.
@@ -27,13 +32,16 @@ import argparse
 import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime, timezone
+from functools import cache
 import gzip
 import hashlib
 from io import BytesIO
 import json
 import re
 from pathlib import Path
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -99,6 +107,10 @@ def json_response(url):
 
 
 CARD_INDEX = "https://raw.githubusercontent.com/pamatechapps-png/pokepoke-prices/main/card-index.json"
+CARD_PRINTS = "https://raw.githubusercontent.com/pamatechapps-png/pokepoke-prices/main/card-prints.json"
+CARDCORPUS = "https://img.cardcorpus.com/"
+# CardCorpus lets us hash its pictures (email of 2026-12-11), a few at a time.
+CARDCORPUS_SLOTS = threading.Semaphore(2)
 
 
 def image_urls(row):
@@ -109,15 +121,19 @@ def image_urls(row):
         yield f"{source}/low.png"
     if product := row.get("tcgplayer"):
         yield f"https://tcgplayer-cdn.tcgplayer.com/product/{product}_in_400x400.jpg"
+    if picture := row.get("cardcorpus"):
+        yield f"{CARDCORPUS}s1/480/{picture}.avif"
 
 
 def load_card(row):
     card_id = row["id"]
     for url in image_urls(row):
         try:
-            with urlopen(url, timeout=8) as response:
-                with Image.open(BytesIO(response.read(400_000))) as image:
-                    return card_id, f"{signature(image)}\t{phash256(phash_grid(image))}"
+            with CARDCORPUS_SLOTS if url.startswith(CARDCORPUS) else nullcontext():
+                with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=8) as response:
+                    body = response.read(400_000)
+            with Image.open(BytesIO(body)) as image:
+                return card_id, f"{signature(image)}\t{phash256(phash_grid(image))}"
         except HTTPError as error:
             if error.code == 429:
                 time.sleep(2)
@@ -127,31 +143,50 @@ def load_card(row):
 
 
 def printed_cards(language, card_index=None, cards_database=None):
-    """TCGdex's cards with an image of their own or a TCGplayer product, but
-    TCG Pocket's (digital only). card_index: card-index.json, read from the
-    public repository when it is not a local file. The Japanese cards' products
-    come from cards_database's data-asia and TCGCSV instead."""
+    """TCGdex's cards with an image of their own, a TCGplayer product or a
+    CardCorpus picture, but TCG Pocket's (digital only). card_index:
+    card-index.json, read from the public repository when it is not a local
+    file. The Japanese cards' products come from cards_database's data-asia
+    and TCGCSV instead."""
     pocket = re.compile(r"^(?:A[0-9]+[a-z]?|B[0-9]+[a-z]?|P-[AB])$")
     rows = [row for row in json_response(f"https://api.tcgdex.net/v2/{language}/cards")
             if not pocket.fullmatch(row["id"].rsplit("-", 1)[0])]
     if language == "ja":
-        return linked_cards(rows, asia_products(cards_database), japan_products(japan_groups()))
+        return linked_cards(rows, asia_products(cards_database), japan_products(japan_groups()),
+                            card_pictures("data-asia"))
     path = Path(card_index or "card-index.json")
     index = json.loads(path.read_text()) if path.exists() else json_response(CARD_INDEX)
     return linked_cards(rows, {card_id: card.get("thirdParty", {}).get("tcgplayer")
-                               for card_id, card in index["cards"].items()}, {})
+                               for card_id, card in index["cards"].items()}, {}, card_pictures("data"))
 
 
-def linked_cards(rows, linked, numbered):
+@cache  # the intl pack's two languages share a folder
+def card_pictures(folder, card_prints="card-prints.json"):
+    """{TCGdex id: CardCorpus picture id} of a TCGdex folder's cards ("data",
+    "data-asia"), from card-prints.json, read from the public repository when
+    it is not a local file."""
+    path = Path(card_prints)
+    prints = json.loads(path.read_text()) if path.exists() else json_response(CARD_PRINTS)
+    pictures = {}
+    for card_id, (group, place) in prints["cards"][folder].items():
+        _, _, picture = prints["groups"][group][place]
+        if picture:
+            pictures[card_id] = picture
+    return pictures
+
+
+def linked_cards(rows, linked, numbered, pictures):
     """The rows with their TCGplayer product (linked: {card id: product}, else
-    numbered: {(set code, number): product}), but those with neither an image
-    nor a product."""
+    numbered: {(set code, number): product}) and CardCorpus picture (pictures:
+    {card id: picture id}), but those with neither an image, a product nor a
+    picture."""
     cards = []
     for row in rows:
         set_id = row["id"].rsplit("-", 1)[0].lower()
         product = linked.get(row["id"]) or numbered.get((set_id, card_number(row.get("localId", ""))))
-        if row.get("image") or product:
-            cards.append({**row, "tcgplayer": product})
+        picture = pictures.get(row["id"])
+        if row.get("image") or product or picture:
+            cards.append({**row, "tcgplayer": product, "cardcorpus": picture})
     return cards
 
 
