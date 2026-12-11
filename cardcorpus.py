@@ -31,7 +31,9 @@ are not in the zip.
         CardCorpus catalogs of its set's language: by its TCGplayer and
         Cardmarket products (the number settles a product two cards share,
         or one TCGdex links to the card beside it), then by number in the
-        set the others were found in, then by the set's code.
+        set the others were found in, then by the set's code, then by its
+        name. Cards their numbers don't pair (Japanese neo, numbered by
+        Pokédex) by Pokédex number, name, Unown letter, variant, rarity.
 """
 from collections import Counter, defaultdict
 import hashlib
@@ -41,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import urllib.request
 import zipfile
 
@@ -52,6 +55,11 @@ FOLDERS = ("data", "data-asia")
 # catalogs its cards are in (French McDonald's sets are in TCGdex's data).
 CATALOGS = {"en": ("english", "french"), "ja": ("japanese",), "zh-tw": ("zh-hant",),
             "zh-cn": ("zh-hans",), "id": ("indonesian",), "th": ("thai",), "ko": ("korean",)}
+# CardCorpus's code of a TCGdex set whose own differs.
+CODES = {"vs1": "vs"}
+# A neo card's kind, in TCGdex's (machine translated) and CardCorpus's names.
+VARIANTS = {"dark": ("ダーク", "暗い", "わるい"), "light": ("ライト", "軽い", "やさしい"),
+            "shining": ("輝く", "ひかる")}
 
 
 def gh(*args):
@@ -106,6 +114,83 @@ def number(card_id):
     return card_id.lower().lstrip("0") or "0"
 
 
+def norm(name):
+    return re.sub(r"[\s.…・、!！]", "", unicodedata.normalize("NFKC", name or "")).lower()
+
+
+def traits(key, name, rarity, english=""):
+    """What tells a card from the others of its set without a number: its
+    Pokédex number (else its kind: trainer, energy), name, rarity, Unown
+    letter and dark, light or shining kind."""
+    letter = re.search(r"[a-z](?=[^a-z]*$)", norm(name).replace("unown", "")) if key == 201 else None
+    variant = next((kind for kind, words in VARIANTS.items()
+                    if any(word in (name or "") for word in words) or english.lower().startswith(kind)), None)
+    return {"key": key, "name": norm(name) or None, "rarity": rarity,
+            "letter": letter and letter.group(0), "variant": variant}
+
+
+def name_in(source, language):
+    """The name a TCGdex set or card file gives in a language, None without."""
+    names = re.search(r"\bname:\s*\{([^}]*)\}", source)
+    name = names and re.search(rf"""['"]?{language}['"]?\s*:\s*(['"])(.+?)\1""", names.group(1))
+    return name and name.group(2)
+
+
+def card_traits(source, language):
+    """traits() of a TCGdex card file."""
+    def field(pattern):
+        found = re.search(pattern, source)
+        return found and found.group(1)
+    dex = field(r"\bdexId:\s*\[\s*(\d+)")
+    return traits(int(dex) if dex else (field(r"""\bcategory:\s*['"](\w+)""") or "").lower(),
+                  name_in(source, language), field(r"""\brarity:\s*['"]([^'"]+)"""))
+
+
+def corpus_traits(card):
+    """traits() of a CardCorpus card."""
+    species = card.get("species") or [{}]
+    return traits(species[0].get("id") or card.get("cardType") or "", card.get("name"), card.get("rarity"),
+                  card.get("englishName") or "")
+
+
+def agree(ours, theirs):
+    """False when two cards' Pokédex numbers differ."""
+    return not (isinstance(ours["key"], int) and isinstance(theirs["key"], int)) or ours["key"] == theirs["key"]
+
+
+def pair(ours, theirs):
+    """{our card: their card} of a TCGdex set's and its CardCorpus set's
+    cards that their numbers did not pair. Trainers and energies by name
+    only; Pokémon of the same Pokédex number by name, Unown letter, variant,
+    then rarity, else the only one of each left, unless their letters or
+    variants differ."""
+    found = {}
+    groups = defaultdict(lambda: ([], []))
+    for card_id, card in ours.items():
+        groups[card["key"]][0].append(card_id)
+    for card_id, card in theirs.items():
+        groups[card["key"]][1].append(card_id)
+    for key, (mine, corpus) in groups.items():
+        if key == "":
+            continue
+        pokemon = isinstance(key, int)
+        for field in ("name", "letter", "variant", "rarity") if pokemon else ("name",):
+            mine = [card for card in mine if card not in found]
+            corpus = [card for card in corpus if card not in found.values()]
+            for card in mine:
+                value = ours[card][field]
+                hits = [other for other in corpus if value and theirs[other][field] == value]
+                if len(hits) == 1 and [ours[other][field] for other in mine].count(value) == 1:
+                    found[card] = hits[0]
+        mine = [card for card in mine if card not in found]
+        corpus = [card for card in corpus if card not in found.values()]
+        if pokemon and len(mine) == len(corpus) == 1 and all(
+                None in (ours[mine[0]][field], theirs[corpus[0]][field])
+                or ours[mine[0]][field] == theirs[corpus[0]][field] for field in ("letter", "variant")):
+            found[mine[0]] = corpus[0]
+    return found
+
+
 def languages(source):
     """The languages a set or card file names it in, as CATALOGS' keys."""
     names = re.search(r"\bname:\s*\{([^}]*)\}", source)
@@ -114,9 +199,10 @@ def languages(source):
 
 
 def tcgdex_sets(checkout):
-    """{folder: {set id: (language, codes, {card id: (language, {products})})}}
-    of a cards-database checkout. A card is in its set's language when its
-    name is, else in the first other one (promo sets mix languages)."""
+    """{folder: {set id: (language, codes, name, {card id: (language,
+    {products}, traits)})}} of a cards-database checkout. A card is in its
+    set's language when its name is, else in the first other one (promo sets
+    mix languages)."""
     found = {}
     for folder in FOLDERS:
         found[folder] = {}
@@ -132,17 +218,20 @@ def tcgdex_sets(checkout):
                 continue
             codes = {code.lower() for code in re.findall(r"\bofficial:\s*['\"]([^'\"]+)['\"]", source)}
             if folder == "data-asia":
-                codes.add(set_id.lower())
+                codes.add(CODES.get(set_id.lower(), set_id.lower()))
+            name = name_in(source, language)
             products = {}
             for card_file in sorted(cards.glob("*.ts")):
                 card = card_file.read_text(encoding="utf-8")
                 named = languages(card) if folder == "data-asia" else []
                 blocks = re.findall(r"thirdParty:\s*\{([^}]*)\}", card)
+                card_language = language if not named or language in named else named[0]
                 products[card_file.stem] = (
-                    language if not named or language in named else named[0],
+                    card_language,
                     {(market, int(value)) for block in blocks for market in MARKETS
-                     for value in re.findall(rf"\b{market}:\s*(\d+)", block)})
-            found[folder][set_id] = (language, codes, products)
+                     for value in re.findall(rf"\b{market}:\s*(\d+)", block)},
+                    card_traits(card, card_language))
+            found[folder][set_id] = (language, codes, name and norm(name), products)
     return found
 
 
@@ -167,10 +256,17 @@ def match_cards(snapshot, checkout):
             for market in MARKETS:
                 for product in row.get(market, []):
                     sold[(market, product)].add((set_id, card_id))
-    by_code = defaultdict(list)
+    by_code, by_name = defaultdict(list), defaultdict(list)
     for set_id, data in sets.items():
         if data.get("code"):
             by_code[(data["id"].split("/")[0], data["code"].lower())].append(set_id)
+        by_name[(data["id"].split("/")[0], norm(data.get("name")))].append(set_id)
+    cards = {(set_id, card["id"]): corpus_traits(card) for set_id, data in sets.items() for card in data["cards"]}
+    # Cards without a number in their set: a Pokédex number (neo) or none.
+    unnumbered = defaultdict(list)
+    for set_id, data in sets.items():
+        unnumbered[set_id] += [card["id"] for card in data["cards"]
+                               if ((card.get("number") or {}).get("printed") or "No.").startswith("No.")]
 
     numbers = defaultdict(lambda: defaultdict(list))
     for set_id, data in sets.items():
@@ -184,9 +280,9 @@ def match_cards(snapshot, checkout):
     found = {folder: {} for folder in FOLDERS}
     methods = defaultdict(Counter)
     for folder, tcgdex in tcgdex_sets(checkout).items():
-        for set_id, (language, codes, products) in tcgdex.items():
+        for set_id, (language, codes, name, products) in tcgdex.items():
             votes = Counter()
-            for card_id, (card_language, owned) in products.items():
+            for card_id, (card_language, owned, _) in products.items():
                 candidates = {print_ for product in owned for print_ in sold[product]
                               if print_[0].split("/")[0] in CATALOGS[card_language]}
                 if len(candidates) > 1:
@@ -204,16 +300,31 @@ def match_cards(snapshot, checkout):
                 theirs, method = ranked[0][0], "number"
             else:
                 same = {s for catalog in CATALOGS[language] for code in codes for s in by_code[(catalog, code)]}
-                theirs, method = (same.pop(), "code") if len(same) == 1 and not votes else (None, "none")
-            for card_id, (card_language, _) in products.items():
+                # A set without a code (Japanese neo): by its name.
+                named = [s for catalog in CATALOGS[language] for s in by_name[(catalog, name)]] if name else []
+                theirs, method = ((same.pop(), "code") if len(same) == 1 and not votes
+                                  else (named[0], "name") if len(named) == 1 and not same and not votes
+                                  else (None, "none"))
+            left = {}
+            for card_id, (card_language, _, looks) in products.items():
                 if (set_id, card_id) in found[folder]:
                     continue
-                if (theirs and theirs.split("/")[0] in CATALOGS[card_language]
-                        and (hit := by_number(theirs, card_id))):
+                if not theirs or theirs.split("/")[0] not in CATALOGS[card_language]:
+                    methods[card_language]["none"] += 1
+                elif (hit := by_number(theirs, card_id)) and agree(looks, cards[hit]):
                     found[folder][set_id, card_id] = hit
                     methods[card_language][method] += 1
                 else:
-                    methods[card_language]["none"] += 1
+                    left[card_id] = card_language
+            # Numbered otherwise (neo's cards by Pokédex number): by what they show.
+            used = {hit[1] for (our_set, _), hit in found[folder].items() if our_set == set_id and hit[0] == theirs}
+            paired = pair({card_id: products[card_id][2] for card_id in left},
+                          {card_id: cards[theirs, card_id] for card_id in unnumbered[theirs]
+                           if card_id not in used}) if left else {}
+            for card_id, card_language in left.items():
+                if card_id in paired:
+                    found[folder][set_id, card_id] = (theirs, paired[card_id])
+                methods[card_language]["traits" if card_id in paired else "none"] += 1
 
     return archive, root, day, sets, marketplaces, found, methods
 
@@ -234,9 +345,6 @@ def logos(checkout, sets, found):
 
     def logo(corpus_set):
         return sets[corpus_set].get("logo") or sets[corpus_set].get("symbol")
-
-    def norm(name):
-        return re.sub(r"[\s.…・、!！]", "", name or "").lower()
 
     by_name = defaultdict(list)
     for corpus_set, data in sets.items():
