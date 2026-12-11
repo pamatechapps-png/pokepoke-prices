@@ -16,7 +16,8 @@ are not in the zip.
 
         {"date": snapshot day,
          "sets": [[CardCorpus set id, name as printed, language]],
-         "groups": [[[set index, CardCorpus card id, picture id or null]]],
+         "groups": [[[set index, CardCorpus card id, picture id or null,
+                      finish of its standard print or null]]],
          "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}},
          "logos": {"sets": {TCGdex Asian set id: picture id},
                    "series": {TCGdex Asian series id: picture id}}}
@@ -68,6 +69,8 @@ TYPES = {"normal": "non_holo", "holo": "holo", "reverse": "reverse_holo"}
 FOILS = {"pokeball": "poke_ball", "masterball": "master_ball", "cosmos": "cosmos_holo",
          "energy": "energy_symbol", "cracked-ice": "cracked_ice_holo", "tinsel": "tinsel_holo",
          "mirror": "mirror_holo"}
+# TCGdex's name of a CardCorpus finish, the app's for a print.
+FINISHES = {theirs: ours for ours, theirs in {**TYPES, **FOILS}.items()}
 EDITIONS = {"unlimited": "unlimited", "shadowless": "shadowless",
             "1999-2000-copyright": "fossil_1999_2000_print", "no-e-reader": "no_e_reader"}
 
@@ -488,6 +491,15 @@ def picture(card):
     return ((card.get("picture") or {}).get("front") or {}).get("image")
 
 
+def finish(card):
+    """The finish of a card's standard print, as TCGdex names it (CardCorpus's
+    when TCGdex has no name for it), None when unknown."""
+    standard = next((variant for variant in card.get("variants") or []
+                     if variant.get("id") == card.get("defaultVariant")), {})
+    found = standard.get("finish") or (card.get("differsInSet") or {}).get("finish")
+    return FINISHES.get(found, found)
+
+
 def prints(snapshot, checkout):
     archive, root, day, sets, _, found, methods = match_cards(snapshot, checkout)
 
@@ -514,7 +526,8 @@ def prints(snapshot, checkout):
     return {
         "date": day,
         "sets": [[set_id, sets[set_id]["name"], sets[set_id]["language"]] for set_id in used],
-        "groups": [[[index[set_id], card_id, picture(cards.get((set_id, card_id), {}))]
+        "groups": [[[index[set_id], card_id, picture(cards.get((set_id, card_id), {})),
+                     finish(cards.get((set_id, card_id), {}))]
                     for set_id, card_id in group] for group in groups],
         "cards": {folder: {f"{set_id}-{card_id}": list(place[print_])
                            for (set_id, card_id), print_ in sorted(prints_.items())
