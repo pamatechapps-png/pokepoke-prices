@@ -19,8 +19,8 @@ are not in the zip.
          "groups": [[[set index, CardCorpus card id, picture id or null,
                       finish of its standard print or null]]],
          "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}},
-         "variants": {TCGdex card id/variantId: [English picture id or null,
-                                                   Italian picture id or null]},
+         "variants": {TCGdex card id/variantId or firstEdition:
+                      [English picture id or null, Italian picture id or null]},
          "logos": {"sets": {TCGdex Asian set id: picture id},
                    "series": {TCGdex Asian series id: picture id}}}
 
@@ -513,8 +513,9 @@ def variant_picture(card, variant):
 def variant_pictures(checkout, cards, found):
     """{TCGdex card id/variantId: [English picture, Italian picture]} of the
     international cards' variants whose CardCorpus variant has a picture of
-    its own (1st Edition, Shadowless…), null in a language without one. The
-    Italian print is the one of the same number in the Italian set."""
+    its own (1st Edition, Shadowless…), null in a language without one, and
+    under "firstEdition" its only 1st Edition one's. The Italian print is
+    the one of the same number in the Italian set."""
     files = {}
     for set_file in Path(checkout, "data").glob("*/*.ts"):
         set_id = re.search(r"""\bid:\s*['"]([^'"]+)['"]""", set_file.read_text(encoding="utf-8"))
@@ -529,10 +530,15 @@ def variant_pictures(checkout, cards, found):
         english = cards.get((corpus_set, corpus_id)) or {}
         italian = (cards.get(("italian/" + corpus_set.removeprefix("english/"), corpus_id))
                    if corpus_set.startswith("english/") else None)
+        first = [variant for variant in ours if "1st-edition" in (variant["stamp"] or [])]
         for variant, theirs in zip(ours, pair_variants(ours, english.get("variants") or [])):
             pictures = [variant_picture(english, theirs), variant_picture(italian, theirs)]
             if any(pictures):
                 result[f"{set_id}-{local_id}/{variant_id(variant)}"] = pictures
+                # The app keeps copies under TCGdex's plain firstEdition
+                # finish too: the card's only 1st Edition print.
+                if first == [variant]:
+                    result[f"{set_id}-{local_id}/firstEdition"] = pictures
     return result
 
 
