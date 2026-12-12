@@ -19,6 +19,8 @@ are not in the zip.
          "groups": [[[set index, CardCorpus card id, picture id or null,
                       finish of its standard print or null]]],
          "cards": {TCGdex folder: {TCGdex id: [group index, its place in the group]}},
+         "variants": {TCGdex card id/variantId: [English picture id or null,
+                                                   Italian picture id or null]},
          "logos": {"sets": {TCGdex Asian set id: picture id},
                    "series": {TCGdex Asian series id: picture id}}}
 
@@ -500,6 +502,40 @@ def finish(card):
     return FINISHES.get(found, found)
 
 
+def variant_picture(card, variant):
+    """The picture of a card's variant (its id) when it is not the card's."""
+    if not card or not variant:
+        return None
+    found = next((picture(their) for their in card.get("variants") or [] if their.get("id") == variant), None)
+    return found if found != picture(card) else None
+
+
+def variant_pictures(checkout, cards, found):
+    """{TCGdex card id/variantId: [English picture, Italian picture]} of the
+    international cards' variants whose CardCorpus variant has a picture of
+    its own (1st Edition, Shadowless…), null in a language without one. The
+    Italian print is the one of the same number in the Italian set."""
+    files = {}
+    for set_file in Path(checkout, "data").glob("*/*.ts"):
+        set_id = re.search(r"""\bid:\s*['"]([^'"]+)['"]""", set_file.read_text(encoding="utf-8"))
+        if set_id and set_file.with_suffix("").is_dir():
+            for card_file in set_file.with_suffix("").glob("*.ts"):
+                files[set_id.group(1), card_file.stem] = card_file
+    result = {}
+    for (set_id, local_id), (corpus_set, corpus_id) in sorted(found["data"].items()):
+        if (set_id, local_id) not in files:
+            continue
+        ours = tcgdex_variants(files[set_id, local_id].read_text(encoding="utf-8"))
+        english = cards.get((corpus_set, corpus_id)) or {}
+        italian = (cards.get(("italian/" + corpus_set.removeprefix("english/"), corpus_id))
+                   if corpus_set.startswith("english/") else None)
+        for variant, theirs in zip(ours, pair_variants(ours, english.get("variants") or [])):
+            pictures = [variant_picture(english, theirs), variant_picture(italian, theirs)]
+            if any(pictures):
+                result[f"{set_id}-{local_id}/{variant_id(variant)}"] = pictures
+    return result
+
+
 def prints(snapshot, checkout):
     archive, root, day, sets, _, found, methods = match_cards(snapshot, checkout)
 
@@ -534,6 +570,7 @@ def prints(snapshot, checkout):
                            if print_ in place}
                   for folder, prints_ in found.items()},
         "logos": logos(checkout, sets, found),
+        "variants": variant_pictures(checkout, cards, found),
         "matched": {language: dict(sorted(counted.items())) for language, counted in sorted(methods.items())},
     }
 
