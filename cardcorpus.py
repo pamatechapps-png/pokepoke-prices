@@ -580,6 +580,13 @@ def prints(snapshot, checkout):
                            for (set_id, card_id), print_ in sorted(prints_.items())
                            if print_ in place}
                   for folder, prints_ in found.items()},
+        # The number printed on a card that TCGdex numbers otherwise (classic
+        # collections: 30th-c 001 is 4/102), for the scanner's number reader.
+        "printed": {folder: {f"{set_id}-{card_id}": printed
+                             for (set_id, card_id), print_ in sorted(prints_.items())
+                             if "/" in (printed := (cards[print_].get("number") or {}).get("printed") or "")
+                             and number(printed.partition("/")[0]) != number(card_id)}
+                    for folder, prints_ in found.items()},
         "logos": logos(checkout, sets, found),
         "variants": variant_pictures(checkout, cards, found),
         "matched": {language: dict(sorted(counted.items())) for language, counted in sorted(methods.items())},
