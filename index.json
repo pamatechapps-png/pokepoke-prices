@@ -5,12 +5,12 @@
   "tcgplayer": "2026-12-13"
  },
  "files": {
-  "card-index.json": "cb85a7b5dc5c9846e048f76727eb269896693bd429768c4e6966ecb1b2f75fda",
+  "card-index.json": "481dbfec1a2dc85c28f39505539dd0ad7753a23b8c64fd2b58f7cd8820f8b285",
   "card-prints.json": "73971c4a78397bbdcc46a97719b54b9995bc7d4394167dfb4df781720f88c54a",
   "cardmarket-guide.json": "7b9df52cd122244844b80a969fdbfadb4ad0d9b0cf5e929e5ce073c8b8f07f16",
-  "deck-exclusives.json": "dde01088dbbb413ac1243f23c4cb50da2687d97fe76485c55894fe568ff183bd",
+  "deck-exclusives.json": "6ad679bef25806b7b1b8d01acc7504487e11b8124ab4122f3e1edc2b90f07550",
   "evolutions.json": "91129075f23e8e4e7ebfbce24c6c1ab3440068051c64281053d6395232ebbcad",
-  "market-products.json": "7ee44ba303fdd0667a80cffa56a4c9a4487ae1141b8d31f94217966a8f354cad",
+  "market-products.json": "910c00060dbbe3ca055bae6b167a48510ca9a08a99aab252714ae071d99e0c3c",
   "scan-packs.json": "934b6aa365219ea4b2a228c9e94539ea3dc334b86cdbcb474f567cd60910e175"
  }
 }
