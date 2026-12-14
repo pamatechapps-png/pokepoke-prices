@@ -21,7 +21,9 @@ and keeps one file per day.
   [Price Guide](https://www.cardmarket.com/en/Pokemon/Data/Price-Guide)
   of that day, as `{product: {printing: cents}}` (`normal` from `trend`,
   `foil` from `trend-holo`), saved daily by `cardmarket.py`. Prices are
-  Cardmarket's (EUR).
+  Cardmarket's (EUR). The CardCorpus backfill imports daily trends from
+  2026-09-09 through 2026-12-08 with permission from
+  [CardCorpus](https://www.cardcorpus.com/docs/prices).
 
 - `market-products.json` and `deck-exclusives.json`: the TCGplayer
   singles the app's market page ranks and the Deck Exclusives cards,

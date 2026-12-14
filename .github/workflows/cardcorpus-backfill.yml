@@ -1,0 +1,129 @@
+# Install in the public price mirror beside import_cardcorpus.py.
+name: CardCorpus Cardmarket backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_tag:
+        description: Optional mirror release with a seed.tar.gz of backfill prices
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: cardcorpus-cardmarket-backfill
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Read a seed from a draft release.
+    steps:
+      - name: Fetch and verify the snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SEED_TAG: ${{ inputs.seed_tag }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir source
+          cd source
+          gh release download cardcorpus-2026-11-27 \
+            --pattern cardcorpus-dataset.zip --pattern SHA256SUMS
+          sha256sum --check SHA256SUMS
+          if [[ -n "$SEED_TAG" ]]; then
+            gh release download --pattern seed.tar.gz -- "$SEED_TAG"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backfill-source
+          path: ${{ runner.temp }}/source
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  download:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backfill-source
+          path: ${{ runner.temp }}/source
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/cardmarket-history
+          key: issue46-cardmarket-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: issue46-cardmarket-v1-${{ matrix.shard }}-
+      - name: Download Cardmarket histories
+        id: histories
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cardmarket-history"
+          if [[ -f "$RUNNER_TEMP/source/seed.tar.gz" ]]; then
+            tar --skip-old-files -xzf "$RUNNER_TEMP/source/seed.tar.gz" \
+              -C "$RUNNER_TEMP/cardmarket-history"
+          fi
+          python3 import_cardcorpus.py --snapshot "$RUNNER_TEMP/source/cardcorpus-dataset.zip" \
+            --cache "$RUNNER_TEMP/cardmarket-history" --pause 0.25 --download-shard "$SHARD"
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.histories.outcome != 'skipped' }}
+        with:
+          path: ${{ runner.temp }}/cardmarket-history
+          key: issue46-cardmarket-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Pack the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: tar -cf "$RUNNER_TEMP/history-$SHARD.tar" -C "$RUNNER_TEMP/cardmarket-history" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cardmarket-history-${{ matrix.shard }}
+          path: ${{ runner.temp }}/history-${{ matrix.shard }}.tar
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: download
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backfill-source
+          path: ${{ runner.temp }}/source
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cardmarket-history-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      - name: Build and verify the daily archive
+        run: |
+          mkdir "$RUNNER_TEMP/cardmarket-history"
+          for shard in 0 1 2 3; do
+            tar --skip-old-files -xf "$RUNNER_TEMP/shards/history-$shard.tar" \
+              -C "$RUNNER_TEMP/cardmarket-history"
+          done
+          python3 import_cardcorpus.py --snapshot "$RUNNER_TEMP/source/cardcorpus-dataset.zip" \
+            --cache "$RUNNER_TEMP/cardmarket-history" --offline
+          git diff --exit-code -- cardmarket
+          test -s cardmarket/2026/2026-09-09.json.gz
+          test -s cardmarket/2026/2026-12-08.json.gz
+      - name: Publish new days
+        run: |
+          git add cardmarket/2026
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Backfill Cardmarket trends from CardCorpus"
+          bash publish.sh
