@@ -383,16 +383,21 @@ def match_cards(snapshot, checkout):
     for folder, tcgdex in tcgdex_sets(checkout).items():
         for set_id, (language, codes, name, products) in tcgdex.items():
             votes = Counter()
-            for card_id, (card_language, owned, _) in products.items():
+            for card_id, (card_language, owned, looks) in products.items():
                 candidates = {print_ for product in owned for print_ in sold[product]
                               if print_[0].split("/")[0] in CATALOGS[card_language]}
                 if len(candidates) > 1:
                     candidates = {c for c in candidates if number(c[1]) == number(card_id)}
                 if len(candidates) == 1:
                     theirs = next(iter(candidates))
-                    # A product TCGdex links to the card beside it: the number wins.
+                    # A product TCGdex links to the card beside it: the number
+                    # wins, when it is the same card (a classic collection
+                    # numbers its reprints otherwise: 30th-c 001 is 4/102).
                     if number(theirs[1]) != number(card_id):
-                        theirs = by_number(theirs[0], card_id) or theirs
+                        hit = by_number(theirs[0], card_id)
+                        same = hit and agree(looks, cards[hit]) and (
+                            isinstance(looks["key"], int) == isinstance(cards[hit]["key"], int))
+                        theirs = hit if same else theirs
                     found[folder][set_id, card_id] = theirs
                     votes[theirs[0]] += 1
                     methods[card_language]["product"] += 1
