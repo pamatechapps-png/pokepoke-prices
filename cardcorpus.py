@@ -22,7 +22,8 @@ are not in the zip.
          "variants": {TCGdex card id/variantId or firstEdition:
                       [English picture id or null, Italian picture id or null]},
          "logos": {"sets": {TCGdex Asian set id: picture id},
-                   "series": {TCGdex Asian series id: picture id}}}
+                   "series": {TCGdex Asian series id: picture id},
+                   "symbols": {TCGdex Asian set id: picture id}}}
 
         TCGdex ids are unique within a folder: "data" holds the international
         cards, "data-asia" the Japanese, Chinese, Korean, Thai and Indonesian
@@ -440,7 +441,7 @@ def logos(checkout, sets, found):
     of: a set has the logo (else the symbol) of the CardCorpus set most of
     its cards were found in, else of the Japanese one with its id as code,
     else with its Japanese name; a series the one of its first expansion
-    (else set) with one."""
+    (else set) with one. A set's symbol too, when CardCorpus has it."""
     votes = defaultdict(Counter)
     for (set_id, _), (corpus_set, _) in found["data-asia"].items():
         votes[set_id][corpus_set] += 1
@@ -469,7 +470,7 @@ def logos(checkout, sets, found):
                  for serie_file in sorted(Path(checkout, "data-asia").glob("*.ts"))}
     # A name TCGdex gives several sets (by mistake) tells none of them.
     names = Counter(japanese(set_file) for files in set_files.values() for set_file in files)
-    result = {"sets": {}, "series": {}}
+    result = {"sets": {}, "series": {}, "symbols": {}}
     for serie_file, files in set_files.items():
         serie = top_id(serie_file)
         own = []
@@ -483,12 +484,15 @@ def logos(checkout, sets, found):
             if corpus_set and logo(corpus_set):
                 result["sets"][set_id] = logo(corpus_set)
                 own.append(corpus_set)
+            if corpus_set and sets[corpus_set].get("symbol"):
+                result["symbols"][set_id] = sets[corpus_set]["symbol"]
         if serie and serie != "null" and own:
             # An expansion first: a series' promos come out before it.
             first = min(own, key=lambda corpus_set: (sets[corpus_set].get("type") != "expansion",
                                                      (sets[corpus_set].get("released") or {}).get("date") or "9999"))
             result["series"][serie] = logo(first)
     result["sets"] = dict(sorted(result["sets"].items()))
+    result["symbols"] = dict(sorted(result["symbols"].items()))
     return result
 
 
