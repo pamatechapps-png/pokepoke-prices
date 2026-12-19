@@ -13,7 +13,10 @@ different translation) are left as they are.
 
 card_index.py publishes them in card-index.json as {card id: [wrong
 product, right product or null]}, which the app applies only while TCGdex
-still returns the wrong product. Run alone, this prints what it finds:
+still returns the wrong product. A card TCGdex has not linked yet (new
+promos, weeks after Cardmarket lists them) gets [None, product]: the
+product of its set's expansion with its name and the most of its attacks.
+Run alone, this prints what it finds:
 
     git clone --depth 1 https://github.com/tcgdex/cards-database
     python3 cardmarket_fixes.py cards-database
@@ -64,8 +67,8 @@ def number(block, key):
 
 
 def cards(checkout):
-    """(card id, name, attack names, Cardmarket product) of every card with
-    one card-level product."""
+    """(card id, set id, name, attack names, Cardmarket product or None) of
+    every card with at most one card-level product."""
     for set_file in Path(checkout, "data").glob("*/*.ts"):
         source = set_file.read_text(encoding="utf-8")
         set_id = re.search(r'\bid:\s*"([^"]+)"', source)
@@ -78,12 +81,11 @@ def cards(checkout):
             names = english_names(text)
             # Several blocks are per-variant links, out of scope here.
             # A card without an English name cannot be compared.
-            if len(blocks) != 1 or not names or names[0] is None:
+            if len(blocks) > 1 or not names or names[0] is None:
                 continue
-            product = number(blocks[0], "cardmarket")
-            if product:
-                yield (f"{set_id.group(1)}-{card_file.stem}", names[0],
-                       {norm(name) for name in names[1:] if name}, product)
+            yield (f"{set_id.group(1)}-{card_file.stem}", set_id.group(1), names[0],
+                   {norm(name) for name in names[1:] if name},
+                   number(blocks[0], "cardmarket") if blocks else None)
 
 
 def split(product_name):
@@ -106,7 +108,36 @@ def fixes(checkout, catalog, snapshot=None):
     for p in products.values():
         by_expansion[p["idExpansion"]].append(p)
     found, reasons = {}, Counter()
-    for card_id, name, attacks, linked in cards(checkout):
+    rows = list(cards(checkout))
+    # A set's Cardmarket expansion: the one most of its linked cards are in.
+    expansions = defaultdict(Counter)
+    for _, set_id, _, _, linked in rows:
+        if linked in products:
+            expansions[set_id][products[linked]["idExpansion"]] += 1
+    taken = {linked for *_, linked in rows}
+    for card_id, set_id, name, attacks, linked in rows:
+        if linked is None:
+            # TCGdex lists new cards (promos above all) weeks before it links
+            # them: the expansion's product with the card's name and attack
+            # that no other card has.
+            if not attacks or not expansions[set_id]:
+                continue
+            # The most attacks in common: every Unown shares Hidden Power.
+            shared = {
+                p["idProduct"]: len(attacks & split(p["name"])[1])
+                for p in by_expansion[expansions[set_id].most_common(1)[0][0]]
+                if p["idProduct"] not in taken and names(p, name)
+            }
+            best = max(shared.values(), default=0)
+            if best:
+                # ponytail: same-attack versions (stamps) cannot be told
+                # apart; the first listed stands in, as for fixes below.
+                right = min(p for p, count in shared.items() if count == best)
+                found[card_id] = [None, right]
+                taken.add(right)
+                reasons["unlinked" if list(shared.values()).count(best) == 1
+                        else "unlinked, first version"] += 1
+            continue
         product = products.get(linked)
         # Trainers and energies have no attacks to compare: left as they are.
         if product is None or not attacks:
