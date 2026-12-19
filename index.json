@@ -1,13 +1,13 @@
 {
  "days": {
-  "cardmarket": "2026-12-18",
+  "cardmarket": "2026-12-19",
   "history": "2026-12-18",
   "tcgplayer": "2026-12-18"
  },
  "files": {
   "card-index.json": "481dbfec1a2dc85c28f39505539dd0ad7753a23b8c64fd2b58f7cd8820f8b285",
   "card-prints.json": "cf7545c5fe871db3281c8f0a46d604ba6b60181aecb8e77913e8dbe183daea42",
-  "cardmarket-guide.json": "0ce08443848d798f78836154e457021d1c538910794eb6cb46818d94bb7af996",
+  "cardmarket-guide.json": "ed0ef4318a8410d8a22a2605c0d78d4aec553a25a64711a690330403fa85fe7f",
   "deck-exclusives.json": "6ad679bef25806b7b1b8d01acc7504487e11b8124ab4122f3e1edc2b90f07550",
   "evolutions.json": "91129075f23e8e4e7ebfbce24c6c1ab3440068051c64281053d6395232ebbcad",
   "market-products.json": "910c00060dbbe3ca055bae6b167a48510ca9a08a99aab252714ae071d99e0c3c",
