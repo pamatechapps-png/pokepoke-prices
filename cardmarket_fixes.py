@@ -67,8 +67,8 @@ def number(block, key):
 
 
 def cards(checkout):
-    """(card id, set id, name, attack names, Cardmarket product or None) of
-    every card with at most one card-level product."""
+    """(card id, set id, name, attack names, Cardmarket product or None,
+    variants) of every card with at most one card-level product."""
     for set_file in Path(checkout, "data").glob("*/*.ts"):
         source = set_file.read_text(encoding="utf-8")
         set_id = re.search(r'\bid:\s*"([^"]+)"', source)
@@ -85,7 +85,8 @@ def cards(checkout):
                 continue
             yield (f"{set_id.group(1)}-{card_file.stem}", set_id.group(1), names[0],
                    {norm(name) for name in names[1:] if name},
-                   number(blocks[0], "cardmarket") if blocks else None)
+                   number(blocks[0], "cardmarket") if blocks else None,
+                   tcgdex_variants(text))
 
 
 def split(product_name):
@@ -111,11 +112,11 @@ def fixes(checkout, catalog, snapshot=None):
     rows = list(cards(checkout))
     # A set's Cardmarket expansion: the one most of its linked cards are in.
     expansions = defaultdict(Counter)
-    for _, set_id, _, _, linked in rows:
+    for _, set_id, _, _, linked, _ in rows:
         if linked in products:
             expansions[set_id][products[linked]["idExpansion"]] += 1
-    taken = {linked for *_, linked in rows}
-    for card_id, set_id, name, attacks, linked in rows:
+    taken = {linked for *_, linked, _ in rows}
+    for card_id, set_id, name, attacks, linked, variants in rows:
         if linked is None:
             # TCGdex lists new cards (promos above all) weeks before it links
             # them: the expansion's product with the card's name and attack
@@ -134,6 +135,13 @@ def fixes(checkout, catalog, snapshot=None):
                 # apart; the first listed stands in, as for fixes below.
                 right = min(p for p, count in shared.items() if count == best)
                 found[card_id] = [None, right]
+                # The scanner and the card page price a print from its own
+                # pricing: the plain prints are the card's product.
+                for variant in variants:
+                    if not (variant["subtype"] or variant["stamp"] or variant["foil"]
+                            or (variant["size"] or "standard") != "standard"
+                            or variant["thirdParty"].get("cardmarket")):
+                        found[f"{card_id}/{variant_id(variant)}"] = [None, right]
                 taken.add(right)
                 reasons["unlinked" if list(shared.values()).count(best) == 1
                         else "unlinked, first version"] += 1
