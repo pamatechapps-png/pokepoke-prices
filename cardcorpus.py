@@ -337,6 +337,17 @@ def pair_variants(ours, theirs):
     return paired
 
 
+def preferred(candidates, language):
+    """The [candidates] of the first catalog of [language] that has any: an
+    English card is CardCorpus's English print, not the French one sharing
+    its products and number."""
+    for catalog in CATALOGS[language]:
+        mine = {c for c in candidates if c.split("/")[0] == catalog}
+        if mine:
+            return mine
+    return set()
+
+
 def match_cards(snapshot, checkout):
     archive = zipfile.ZipFile(snapshot)
     root = next(name for name in archive.namelist() if name.endswith("/v1/index.json"))[:-len("index.json")]
@@ -385,8 +396,9 @@ def match_cards(snapshot, checkout):
         for set_id, (language, codes, name, products) in tcgdex.items():
             votes = Counter()
             for card_id, (card_language, owned, looks) in products.items():
-                candidates = {print_ for product in owned for print_ in sold[product]
-                              if print_[0].split("/")[0] in CATALOGS[card_language]}
+                prints_ = {print_ for product in owned for print_ in sold[product]}
+                sets_ = preferred({set_id_ for set_id_, _ in prints_}, card_language)
+                candidates = {print_ for print_ in prints_ if print_[0] in sets_}
                 if len(candidates) > 1:
                     candidates = {c for c in candidates if number(c[1]) == number(card_id)}
                 if len(candidates) == 1:
@@ -406,9 +418,11 @@ def match_cards(snapshot, checkout):
             if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
                 theirs, method = ranked[0][0], "number"
             else:
-                same = {s for catalog in CATALOGS[language] for code in codes for s in by_code[(catalog, code)]}
+                same = preferred({s for catalog in CATALOGS[language] for code in codes
+                                  for s in by_code[(catalog, code)]}, language)
                 # A set without a code (Japanese neo): by its name.
-                named = [s for catalog in CATALOGS[language] for s in by_name[(catalog, name)]] if name else []
+                named = sorted(preferred({s for catalog in CATALOGS[language]
+                                          for s in by_name[(catalog, name)]}, language)) if name else []
                 theirs, method = ((same.pop(), "code") if len(same) == 1 and not votes
                                   else (named[0], "name") if len(named) == 1 and not same and not votes
                                   else (None, "none"))
