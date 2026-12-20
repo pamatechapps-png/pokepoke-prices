@@ -470,7 +470,16 @@ def logos(checkout, sets, found):
                  for serie_file in sorted(Path(checkout, "data-asia").glob("*.ts"))}
     # A name TCGdex gives several sets (by mistake) tells none of them.
     names = Counter(japanese(set_file) for files in set_files.values() for set_file in files)
-    result = {"sets": {}, "series": {}, "symbols": {}}
+    result = {"sets": {}, "series": {}, "symbols": {}, "western": {}}
+    # TCGdex's English sets, by the CardCorpus set most of their cards were
+    # found in: the app shows the logo of one TCGdex has none of yet.
+    english = defaultdict(Counter)
+    for (set_id, _), (corpus_set, _) in found["data"].items():
+        english[set_id][corpus_set] += 1
+    for set_id, counted in sorted(english.items()):
+        corpus_set = counted.most_common(1)[0][0]
+        if sets.get(corpus_set, {}).get("logo"):
+            result["western"][set_id] = sets[corpus_set]["logo"]
     for serie_file, files in set_files.items():
         serie = top_id(serie_file)
         own = []
