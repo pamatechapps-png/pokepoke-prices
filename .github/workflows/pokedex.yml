@@ -1,0 +1,29 @@
+# Copy to .github/workflows/ of the public mirror repository, next to
+# pokedex.py and tool/mirror_index's publish.sh and publish_index.py at its
+# root.
+name: Pokedex
+
+on:
+  schedule:
+    # PokeAPI's data changes a few times a year, with new games.
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pokedex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 https://github.com/PokeAPI/pokeapi /tmp/pokeapi
+      - run: python3 pokedex.py /tmp/pokeapi
+      - name: Commit what changed
+        run: |
+          git add pokedex.json pokedex-moves.json
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Pokédex $(date -u +%F)"
+          bash publish.sh
