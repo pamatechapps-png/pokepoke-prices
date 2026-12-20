@@ -33,6 +33,7 @@ pokedex-moves.json:
 
     {"date": day,
      "methods": {method: [it, en]},
+     "games": {version group: [it, en]} ("Scarlatto e Violetto"),
      "moves": {move: {"name": [it, en], "type", "class": [it, en],
                       "power", "accuracy", "pp", "priority", "text": [it, en]}},
      "learnsets": {form id: {"game": version group,
@@ -371,14 +372,24 @@ def moves(checkout):
             "game": groups[game][1],
             "moves": sorted(map(list, games[game]),
                             key=lambda move: (move[1], move[2], move[0]))}
+    versions = defaultdict(list)
+    names = data.names("version_names", "version_id")
+    for row in sorted(data("versions"), key=lambda row: int(row["id"])):
+        if row["id"] in names:
+            versions[row["version_group_id"]].append(names[row["id"]])
+    used = {game["game"] for game in learnsets.values()}
+    games = {identifier: [joiner.join(name[language] for name in versions[id])
+                          for language, joiner in ((0, " e "), (1, " and "))]
+             for id, (_, identifier) in groups.items() if identifier in used}
     return {"methods": {method_ids[id]: name for id, name in methods.items()},
-            "moves": found, "learnsets": learnsets}
+            "games": games, "moves": found, "learnsets": learnsets}
 
 
 def write(path, found, key):
     """Writes found with today's date, unless only the date would change."""
     path = Path(path)
-    if path.exists() and json.loads(path.read_text())[key] == json.loads(json.dumps(found[key])):
+    if path.exists() and ({**json.loads(path.read_text()), "date": None}
+                          == json.loads(json.dumps({**found, "date": None}))):
         print(f"{path.name}: unchanged")
         return
     day = datetime.now(timezone.utc).date().isoformat()
