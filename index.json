@@ -5,10 +5,10 @@
   "tcgplayer": "2026-12-20"
  },
  "files": {
-  "card-index.json": "195690bb35d4fbff7c085bd60cfd1f7c116e05ff7f419b7c841a18ef3440dc6c",
+  "card-index.json": "f853f761a0e8346bb8bf80951187b7774e9336a3d4c52e0df3efa5044066b5a4",
   "card-prints.json": "ed0b35ede6be33a770233932b779a869eccfb199cf23bcbe6950e6673fc00348",
   "cardmarket-guide.json": "22829590e04b57ce1d62762760e06f0355379089cba0035b236e622417d1da30",
-  "deck-exclusives.json": "2a61a26c8308d8f45f93f313b8481829a0d22d9d8703e2a071ae84f0405460a5",
+  "deck-exclusives.json": "d0badf3b46899c0b4e24c52455266417157c83d533abce15555f536f4001a981",
   "evolutions.json": "6813a74a40ecbe7a106e3d26c9b84c72ab13e07da2b9ba543baaeb91f9c1463f",
   "market-products.json": "dd8a37b89388efcfaf4fa2f8232e6a9d2548931cd7f23b953d851917a92c0926",
   "pokedex-moves.json": "dd7caba686d2ee70b3844ffff04ff00a6ba16d8bc9c8248364e98b79866539ec",
