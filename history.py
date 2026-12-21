@@ -13,7 +13,8 @@ writes, from the day after the app's bundled archive:
 Days missing from tcgplayer/ come from a third-party mirror of TCGCSV's
 archive. Files already written are left as they are. Printings follow
 printingKey in lib/price_archive.dart; one listed twice with different
-prices is dropped, as the app does.
+prices is dropped, as the app does, and so is a market price far from the
+day's listings (listed()).
 """
 from datetime import date, timedelta
 import gzip
@@ -60,6 +61,17 @@ def archive(root, day):
         raise
 
 
+def listed(row):
+    """Whether the market price agrees with the day's listings: not under a
+    third of the cheapest nor over one and a half times the dearest (a stale
+    or odd sale otherwise). Same rule as listedMarketPrice in the app's
+    lib/price_history.dart."""
+    market, low, high = row.get("marketPrice"), row.get("lowPrice"), row.get("highPrice")
+    if market is None or low is None or high is None:
+        return True
+    return low / 3 <= market <= high * 1.5
+
+
 def prices(data):
     found, ambiguous = {}, set()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as files:
@@ -70,7 +82,7 @@ def prices(data):
                 continue
             for row in json.load(files.extractfile(member))["results"]:
                 value, subtype = row.get("marketPrice"), row.get("subTypeName")
-                if not subtype or not value or value <= 0:
+                if not subtype or not value or value <= 0 or not listed(row):
                     continue
                 cents = round(value * 100)
                 key = (str(row["productId"]), printing(subtype))
