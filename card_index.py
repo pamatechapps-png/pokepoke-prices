@@ -18,11 +18,15 @@ TCGdex links wrongly (cardmarket_fixes.py).
                          card id/variantId: [TCGdex's product or null,
                                              right product]},
      "tcgplayerFixes": {card id/variantId: [TCGdex's product or null,
-                                            right product]}}
+                                            right product]},
+     "ja": {"cardmarketFixes", "tcgplayerFixes"}}
 
 The products are the first of the card or its variants, the ones TCGdex
 prices the card with. A variant's fix (cardmarket_fixes.variant_fixes) is
 the product CardCorpus prices it with, where TCGdex links none or another.
+"ja" holds the products of the Japanese cards TCGdex links to none, by card
+id and card id/variantId (cardmarket_fixes.japanese_fixes): their ids are
+also international cards', which all the rest is about.
 The app reads the file from the public repository
 (cardIndexUri in lib/market_price_feeds.dart).
 
@@ -35,7 +39,7 @@ import json
 from pathlib import Path
 import re
 
-from cardmarket_fixes import download_catalog, fixes, variant_fixes
+from cardmarket_fixes import download_catalog, fixes, japanese_fixes, variant_fixes
 
 TEXT = ("category", "rarity", "stage", "suffix", "trainerType", "energyType",
         "illustrator")
@@ -103,12 +107,15 @@ def main(checkout, target="card-index.json", catalog=None, snapshot=None):
         raise ValueError("a CardCorpus snapshot is required to build the card index")
     catalog = json.loads(Path(catalog).read_text()) if catalog else download_catalog()
     cardmarket, tcgplayer = variant_fixes(checkout, catalog, snapshot)
+    japanese = japanese_fixes(checkout, catalog, snapshot)
     index = {
         "cards": cards(checkout),
         "sets": release_dates(checkout),
         "translations": translations(checkout),
         "cardmarketFixes": dict(sorted({**fixes(checkout, catalog, snapshot)[0], **cardmarket}.items())),
         "tcgplayerFixes": dict(sorted(tcgplayer.items())),
+        "ja": {field: dict(sorted(found.items()))
+               for field, found in zip(("cardmarketFixes", "tcgplayerFixes"), japanese)},
     }
     found = index["cards"]
     if len(found) < 20000:
