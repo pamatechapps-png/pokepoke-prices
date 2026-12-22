@@ -372,7 +372,7 @@ def preferred(candidates, language):
 def match_cards(snapshot, checkout):
     archive = zipfile.ZipFile(snapshot)
     root = next(name for name in archive.namelist() if name.endswith("/v1/index.json"))[:-len("index.json")]
-    day = re.search(r"(\d{4}-\d{2}-\d{2})/v1/$", root).group(1)
+    day = re.search(r"(\d{4}-\d{2}-\d{2})[^/]*/v1/$", root).group(1)
 
     def load(name):
         return json.loads(archive.read(root + name))
