@@ -103,13 +103,36 @@ def names(product, name):
     return norm(split(product["name"])[0]).startswith(norm(name))
 
 
+def in_order(card_id):
+    """Sorts card ids by set, then number (13 before 107), whatever the
+    order the disk lists their files in."""
+    set_id, _, local_id = card_id.rpartition("-")
+    digits = re.search(r"\d+", local_id)
+    return set_id, int(digits.group()) if digits else 0, local_id
+
+
+def corpus_products(checkout, products, snapshot):
+    """{card id: its one Cardmarket product in CardCorpus}."""
+    archive, _, _, _, marketplaces, matched, _ = match_cards(snapshot, checkout)
+    archive.close()
+    found = {}
+    for (set_id, local_id), (corpus_set, corpus_id) in matched["data"].items():
+        candidates = {p for p in marketplaces.get(corpus_set, {}).get(corpus_id, {}).get("cardmarket", [])
+                      if p in products}
+        if card_number(local_id) == card_number(corpus_id) and len(candidates) == 1:
+            found[f"{set_id}-{local_id}"] = candidates.pop()
+    return found
+
+
 def fixes(checkout, catalog, snapshot=None):
     products = {p["idProduct"]: p for p in catalog["products"]}
+    corpus = corpus_products(checkout, products, snapshot) if snapshot else {}
+    owners = {product: card_id for card_id, product in corpus.items()}
     by_expansion = defaultdict(list)
     for p in products.values():
         by_expansion[p["idExpansion"]].append(p)
     found, reasons = {}, Counter()
-    rows = list(cards(checkout))
+    rows = sorted(cards(checkout), key=lambda row: in_order(row[0]))
     # A set's Cardmarket expansion: the one most of its linked cards are in.
     expansions = defaultdict(Counter)
     for _, set_id, _, _, linked, _ in rows:
@@ -130,10 +153,15 @@ def fixes(checkout, catalog, snapshot=None):
                 if p["idProduct"] not in taken and names(p, name)
             }
             best = max(shared.values(), default=0)
-            if best:
-                # ponytail: same-attack versions (stamps) cannot be told
-                # apart; the first listed stands in, as for fixes below.
-                right = min(p for p, count in shared.items() if count == best)
+            tied = [p for p, count in shared.items() if count == best]
+            # CardCorpus tells same-attack versions (full arts) apart: its
+            # product for the card, never one it gives another card.
+            tied = ([p for p in tied if owners.get(p) == card_id]
+                    or [p for p in tied if p not in owners])
+            if best and tied:
+                # ponytail: versions CardCorpus does not know either cannot
+                # be told apart: the first listed goes to the first number.
+                right = min(tied)
                 found[card_id] = [None, right]
                 # The scanner and the card page price a print from its own
                 # pricing: the plain prints are the card's product.
@@ -143,7 +171,7 @@ def fixes(checkout, catalog, snapshot=None):
                             or variant["thirdParty"].get("cardmarket")):
                         found[f"{card_id}/{variant_id(variant)}"] = [None, right]
                 taken.add(right)
-                reasons["unlinked" if list(shared.values()).count(best) == 1
+                reasons["unlinked" if len(tied) == 1
                         else "unlinked, first version"] += 1
             continue
         product = products.get(linked)
@@ -175,17 +203,9 @@ def fixes(checkout, catalog, snapshot=None):
         from card_index import cards as indexed_cards
         indexed = indexed_cards(checkout)
         counts = Counter(card["thirdParty"].get("cardmarket") for card in indexed.values())
-        archive, _, _, _, marketplaces, matched, _ = match_cards(snapshot, checkout)
-        archive.close()
-        corpus = {}
-        for (set_id, local_id), (corpus_set, corpus_id) in matched["data"].items():
-            card_id = f"{set_id}-{local_id}"
-            linked = indexed[card_id]["thirdParty"].get("cardmarket")
-            candidates = {p for p in marketplaces.get(corpus_set, {}).get(corpus_id, {}).get("cardmarket", [])
-                          if p in products}
-            if linked and card_number(local_id) == card_number(corpus_id) and len(candidates) == 1:
-                corpus[card_id] = (linked, candidates.pop())
-        corpus_fixes(found, reasons, counts, corpus)
+        corpus_fixes(found, reasons, counts, {
+            card_id: (linked, right) for card_id, right in corpus.items()
+            if (linked := indexed[card_id]["thirdParty"].get("cardmarket"))})
     return found, reasons
 
 
