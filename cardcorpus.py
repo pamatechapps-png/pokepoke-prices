@@ -296,7 +296,7 @@ def tcgdex_variants(source):
     # ponytail: brackets counted in the TypeScript, as the other readers here
     # use regexes; a bracket inside a string or comment of the list would
     # cut it short. A TypeScript parser if TCGdex ever writes one.
-    start = re.search(r"^\tvariants:\s*\[", source, re.M)
+    start = re.search(r"^(?:\t| {4})variants:\s*\[", source, re.M)
     if not start:
         return []
     depth, end = 1, start.end()
