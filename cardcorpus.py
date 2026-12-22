@@ -37,7 +37,8 @@ are not in the zip.
         or one TCGdex links to the card beside it), then by number in the
         set the others were found in, then by the set's code, then by its
         name. Cards their numbers don't pair (Japanese neo, numbered by
-        Pokédex) by Pokédex number, name, Unown letter, variant, rarity.
+        Pokédex) by Pokédex number, name, Unown letter, variant, rarity;
+        neo's trainers and energies by hand (NEO).
 """
 from collections import Counter, defaultdict
 import hashlib
@@ -64,7 +65,27 @@ CODES = {"vs1": "vs"}
 # A neo card's kind, in TCGdex's (machine translated) and CardCorpus's names.
 VARIANTS = {"dark": ("ダーク", "暗い", "わるい"), "light": ("ライト", "軽い", "やさしい"),
             "shining": ("輝く", "ひかる")}
-
+# The CardCorpus card of Japanese neo's trainers and energies, whose TCGdex
+# names are machine translated from English: by hand, these sets are closed.
+# Their Cardmarket products follow TCGdex's numbers. Ruin Wall (neo2) has two
+# pictures: Kabuto's puzzle (054) is the English card's, v1; Aerodactyl's v2.
+NEO = {
+    "neo1": {"073": "berry", "074": "super-rod", "075": "double-gust", "077": "moo-moo-milk",
+             "078": "professor-elm", "079": "gold-berry", "080": "card-flip-game", "081": "miracle-berry",
+             "082": "new-pokedex", "083": "super-scoop-up", "084": "bill-s-teleporter", "085": "sprout-tower",
+             "086": "ecogym", "087": "energy-charge", "088": "focus-band", "089": "mary", "090": "arcade-game",
+             "092": "super-energy-retrieval", "093": "pokegear", "094": "darkness-energy",
+             "095": "metal-energy", "096": "recycle-energy"},
+    "neo2": {"054": "no-000-ruin-wall-v1", "055": "no-000-fossil-egg",
+             "056": "no-000-hyper-devolution-spray", "057": "no-000-ruin-wall-v2"},
+    "neo3": {"053": "old-rod", "054": "healing-field", "055": "balloon-berry",
+             "056": "pokemon-breeder-fields", "057": "rocket-s-hideout"},
+    "neo4": {"099": "heal-powder", "100": "mail-from-bill", "102": "energy-amplifier",
+             "103": "counterattack-claws", "104": "magnifier", "105": "pokemon-personality-test",
+             "106": "lucky-stadium", "107": "team-rocket-s-evil-deeds", "108": "thought-wave-machine",
+             "109": "exp-all", "110": "broken-ground-gym", "111": "impostor-professor-oak-s-invention",
+             "112": "radio-tower", "113": "miracle-energy"},
+}
 
 # CardCorpus's finish of a TCGdex variant's type and foil, and edition of its
 # subtype.
@@ -435,6 +456,9 @@ def match_cards(snapshot, checkout):
                 elif (hit := by_number(theirs, card_id)) and agree(looks, cards[hit]):
                     found[folder][set_id, card_id] = hit
                     methods[card_language][method] += 1
+                elif folder == "data-asia" and (hit := (theirs, NEO.get(set_id, {}).get(card_id))) in cards:
+                    found[folder][set_id, card_id] = hit
+                    methods[card_language]["hand"] += 1
                 else:
                     left[card_id] = card_language
             # Numbered otherwise (neo's cards by Pokédex number): by what they show.
