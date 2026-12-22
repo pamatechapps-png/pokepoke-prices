@@ -20,6 +20,11 @@ cards-database checkout), then TCGplayer's Japanese singles of the same set
 and number (TCGCSV's category 85, about 460 requests), 12,872 cards in all
 on 2026-12-10.
 
+Only TCGdex's cards are in the packs: the scanner offers catalog cards. On
+2026-12-14 TCGdex had neither Pokémon TCG Classic (CLC, 003/034) nor
+Legendary Collection's box toppers (S1-S4, CardCorpus's lc s1): framed, they
+match their nearest reprint (#52).
+
 Writes <output>/<region>.tsv.gz (id, signature) and <region>.hash.tsv.gz
 (id, 256-bit pHash as 64 hex digits). The packs already there are kept:
 only cards they lack are downloaded. --manifest lists each file's size and
@@ -169,7 +174,7 @@ def card_pictures(folder, card_prints="card-prints.json"):
     prints = json.loads(path.read_text()) if path.exists() else json_response(CARD_PRINTS)
     pictures = {}
     for card_id, (group, place) in prints["cards"][folder].items():
-        _, _, picture = prints["groups"][group][place]
+        _, _, picture, *_ = prints["groups"][group][place]
         if picture:
             pictures[card_id] = picture
     return pictures
