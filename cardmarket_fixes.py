@@ -253,6 +253,67 @@ def variant_fixes(checkout, catalog, snapshot):
     return found["cardmarket"], found["tcgplayer"]
 
 
+def plain(variant):
+    """Whether a TCGdex variant is only a finish, in any edition."""
+    return (not variant["foil"] and (variant["size"] or "standard") == "standard"
+            and variant["subtype"] in (None, "unlimited")
+            and all(re.fullmatch(r"1st.edition", stamp) for stamp in variant["stamp"] or []))
+
+
+def one_price(sold, product, card):
+    """Whether the app reads one TCGplayer price for a variant of [product]:
+    it tells normal, holofoil and reverse apart, not 1st Edition from
+    Unlimited (old Japanese sets sell both as one product)."""
+    kinds = {row.get("subtype") for row in sold if row["product"] == product}
+    return (len(kinds) == 1 or bool(kinds) and kinds <= {"normal", "holofoil", "reverse-holofoil"}
+            or not kinds and len(card.get("variants") or []) == 1)
+
+
+def japanese_fixes(checkout, catalog, snapshot):
+    """The products CardCorpus gives the Japanese cards TCGdex links to none
+    of a market (all of neo's): {card id and card id/variant id: [None,
+    product]} of Cardmarket, then of TCGplayer. Apart from fixes() and
+    variant_fixes(): the ids of data-asia are also international cards'. A
+    card whose Cardmarket product is not named as it is left without."""
+    products = {p["idProduct"]: p for p in catalog["products"]}
+    # ponytail: matches the cards once more, as variant_fixes().
+    archive, _, _, sets, marketplaces, matched, _ = match_cards(snapshot, checkout)
+    archive.close()
+    corpus = {(set_id, card["id"]): card for set_id, data in sets.items()
+              if set_id.startswith("japanese/") for card in data["cards"]}
+    found = {market: {} for market in MARKETS}
+    for set_file in sorted(Path(checkout, "data-asia").glob("*/*.ts")):
+        set_id = re.search(r"""\bid:\s*['"]([^'"]+)['"]""", set_file.read_text(encoding="utf-8"))
+        for card_file in sorted(set_file.with_suffix("").glob("*.ts")) if set_id else ():
+            key = matched["data-asia"].get((set_id.group(1), card_file.stem))
+            if key not in corpus:
+                continue
+            source = card_file.read_text(encoding="utf-8")
+            theirs, card_id = corpus[key], f"{set_id.group(1)}-{card_file.stem}"
+            row = marketplaces.get(key[0], {}).get(key[1], {})
+            name = theirs.get("englishName") or theirs.get("name")
+            if any(p not in products or not names(products[p], name) for p in row.get("cardmarket", [])):
+                continue
+            ours = tcgdex_variants(source)
+            paired = pair_variants(ours, theirs.get("variants") or [])
+            for market in MARKETS:
+                if re.search(rf"\b{market}:\s*\d", source) or not row.get(market):
+                    continue
+                only = row[market][0] if len(row[market]) == 1 else None
+                sold = [variant[market] for variant in row.get("variants", {}).values() if variant.get(market)]
+                own = [((row.get("variants", {}).get(their) or {}).get(market) or {}).get("product")
+                       # A card's only product is every edition's, whatever
+                       # finish TCGdex names it with.
+                       or (only if len(ours) == 1 or plain(variant) else None)
+                       for variant, their in zip(ours, paired)]
+                for variant, product in zip(ours, own):
+                    if product and (market == "cardmarket" or one_price(sold, product, theirs)):
+                        found[market][f"{card_id}/{variant_id(variant)}"] = [None, product]
+                if product := only or next(filter(None, own), None):
+                    found[market][card_id] = [None, product]
+    return found["cardmarket"], found["tcgplayer"]
+
+
 def download_catalog():
     with urllib.request.urlopen(urllib.request.Request(
             CATALOG, headers={"User-Agent": "PokePokeCatalogBuilder/1.6.0"}),
