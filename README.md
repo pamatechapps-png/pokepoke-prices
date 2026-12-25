@@ -37,6 +37,13 @@ and keeps one file per day.
   [cards-database](https://github.com/tcgdex/cards-database) (MIT,
   © TCGdex) and Cardmarket's public product catalog. No prices in it.
 
+- `card-versions.json`: the versions (normal, reverse, 1st Edition, Poké
+  Ball pattern…) of every international card in Italian, English and
+  French, with how to recognise each one, written by `cardcorpus.py
+  versions`. Card data from [CardCorpus](https://www.cardcorpus.com),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), paired with
+  TCGdex's variants. No prices or images in it.
+
 - `evolutions.json`: every Pokémon species, what it evolves from and
   its names, written weekly by `evolutions.py` from the same
   cards-database.
