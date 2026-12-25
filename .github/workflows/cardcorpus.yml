@@ -23,11 +23,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: git clone --depth 1 https://github.com/tcgdex/cards-database /tmp/cards-database
       - run: python3 cardcorpus.py prints snapshot/*.zip /tmp/cards-database
+      - run: python3 cardcorpus.py versions snapshot/*.zip /tmp/cards-database
       - name: Commit what changed
         run: |
-          git add card-prints.json
+          git add card-prints.json card-versions.json
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Card prints $(date -u +%F)"
+            commit -m "Card prints and versions $(date -u +%F)"
           bash publish.sh

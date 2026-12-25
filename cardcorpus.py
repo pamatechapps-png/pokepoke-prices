@@ -39,6 +39,19 @@ are not in the zip.
         name. Cards their numbers don't pair (Japanese neo, numbered by
         Pokédex) by Pokédex number, name, Unown letter, variant, rarity;
         neo's trainers and energies by hand (NEO).
+
+    python3 cardcorpus.py versions snapshot/<zip> cards-database
+        Writes card-versions.json, the versions CardCorpus lists of every
+        international card, by language:
+
+        {"date": snapshot day,
+         "kinds": [{"name", "finish", "edition", "stamp", "tell"}],
+         "cards": {"it" | "en" | "fr": {TCGdex card id: [[code, kind index]]}}}
+
+        The code is the one the app keeps a copy under: print:<variantId>,
+        or normal, reverse or holo for a card TCGdex lists no prints of;
+        null when TCGdex has no such version. A kind leaves out what
+        CardCorpus doesn't say; tell is how to recognise it, in English.
 """
 from collections import Counter, defaultdict
 import hashlib
@@ -95,6 +108,14 @@ FOILS = {"pokeball": "poke_ball", "masterball": "master_ball", "cosmos": "cosmos
          "mirror": "mirror_holo"}
 # TCGdex's name of a CardCorpus finish, the app's for a print.
 FINISHES = {theirs: ours for ours, theirs in {**TYPES, **FOILS}.items()}
+# TCGdex's other names of a finish, for the versions only: FINISHES is made of
+# FOILS.
+VERSION_FOILS = {**FOILS, "rainbow": "holo", "gold": "holo", "duskball": "dusk_ball", "loveball": "love_ball",
+                 "quickball": "quick_ball", "friendball": "friend_ball"}
+# The app's code of a version of a card TCGdex lists no prints of.
+PLAIN = {theirs: ours for ours, theirs in TYPES.items()}
+# The languages of the versions and their CardCorpus catalogs.
+LANGUAGES = {"it": "italian", "en": "english", "fr": "french"}
 EDITIONS = {"unlimited": "unlimited", "shadowless": "shadowless",
             "1999-2000-copyright": "fossil_1999_2000_print", "no-e-reader": "no_e_reader"}
 
@@ -325,7 +346,7 @@ def tcgdex_variants(source):
     return found
 
 
-def pair_variants(ours, theirs):
+def pair_variants(ours, theirs, foils=FOILS):
     """The CardCorpus variant (its id) of each TCGdex variant of a card: the
     only one left of its finish, edition and stamps, else None. A jumbo, an
     unknown foil or subtype and a stamp CardCorpus names otherwise pair none."""
@@ -335,7 +356,7 @@ def pair_variants(ours, theirs):
     used, paired = set(), []
     for variant in ours:
         stamps = [stamp(name) for name in variant["stamp"] or [] if name != "1st-edition"]
-        finish = FOILS.get(variant["foil"]) if variant["foil"] else TYPES.get(variant["type"])
+        finish = foils.get(variant["foil"]) if variant["foil"] else TYPES.get(variant["type"])
         if finish == "cosmos_holo" and variant["type"] == "reverse":
             finish = "reverse_cosmos_holo"
         edition = ("first_edition" if "1st-edition" in (variant["stamp"] or [])
@@ -566,18 +587,24 @@ def variant_picture(card, variant):
     return found if found != picture(card) else None
 
 
-def variant_pictures(checkout, cards, found):
-    """{TCGdex card id/variantId: [English picture, Italian, French]} of the
-    international cards' variants whose CardCorpus variant has a picture of
-    its own (1st Edition, Shadowless…), null in a language without one, and
-    under "firstEdition" its only 1st Edition one's. The Italian and French
-    prints are those of the same number in the set of that language."""
+def card_files(checkout):
+    """{(TCGdex set id, card number): its file} of the international cards."""
     files = {}
     for set_file in Path(checkout, "data").glob("*/*.ts"):
         set_id = re.search(r"""\bid:\s*['"]([^'"]+)['"]""", set_file.read_text(encoding="utf-8"))
         if set_id and set_file.with_suffix("").is_dir():
             for card_file in set_file.with_suffix("").glob("*.ts"):
                 files[set_id.group(1), card_file.stem] = card_file
+    return files
+
+
+def variant_pictures(checkout, cards, found):
+    """{TCGdex card id/variantId: [English picture, Italian, French]} of the
+    international cards' variants whose CardCorpus variant has a picture of
+    its own (1st Edition, Shadowless…), null in a language without one, and
+    under "firstEdition" its only 1st Edition one's. The Italian and French
+    prints are those of the same number in the set of that language."""
+    files = card_files(checkout)
     result = {}
     for (set_id, local_id), (corpus_set, corpus_id) in sorted(found["data"].items()):
         if (set_id, local_id) not in files:
@@ -644,9 +671,80 @@ def prints(snapshot, checkout):
     }
 
 
+def version_codes(ours, theirs):
+    """The code the app keeps a copy of each CardCorpus variant under, from
+    the card's TCGdex variants; None for one TCGdex doesn't have."""
+    def logo_only(variant):
+        # The EX sets print their logo on every reverse: CardCorpus's plain one.
+        return variant["type"] == "reverse" and variant["stamp"] == ["set-logo"] and not any(
+            other["type"] == "reverse" and not other["stamp"] and not other["foil"] for other in ours)
+
+    seen = [{**variant, "stamp": None} if logo_only(variant) else variant for variant in ours]
+    paired = pair_variants(seen, theirs, VERSION_FOILS)
+    left = [their for their in theirs if their["id"] not in paired]
+    free = [place for place, hit in enumerate(paired)
+            if not hit and not seen[place]["stamp"] and not seen[place]["subtype"]
+            and (seen[place]["size"] or "standard") == "standard"]
+    # One left on each side: the same, its finish unknown or named otherwise,
+    # but a reverse is only a parallel; a card's only version is itself.
+    if len(left) == len(free) == 1 and not left[0].get("stamp") and left[0].get("edition") in (None, "unlimited"):
+        parallel = left[0].get("role") == "parallel"
+        if len(ours) == len(theirs) == 1 or parallel == (seen[free[0]]["type"] == "reverse"):
+            paired[free[0]] = left[0]["id"]
+    codes = {hit: f"print:{variant_id(variant)}" for variant, hit in zip(ours, paired) if hit}
+    if not ours:
+        for their in theirs:
+            code = PLAIN.get(their.get("finish"))
+            if code and code not in codes.values() and not their.get("stamp") and their.get("edition") in (
+                    None, "unlimited"):
+                codes[their["id"]] = code
+    return [codes.get(their["id"]) for their in theirs]
+
+
+def versions(snapshot, checkout):
+    _, _, day, sets, _, found, _ = match_cards(snapshot, checkout)
+    cards = {(set_id, card["id"]): card for set_id, data in sets.items() for card in data["cards"]}
+    files = card_files(checkout)
+    kinds, result = {}, {language: {} for language in LANGUAGES}
+    for (set_id, local_id), (corpus_set, corpus_id) in sorted(found["data"].items()):
+        if (set_id, local_id) not in files:
+            continue
+        ours = tcgdex_variants(files[set_id, local_id].read_text(encoding="utf-8"))
+        for language, catalog in LANGUAGES.items():
+            theirs = (cards.get((f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)) or {}).get("variants")
+            if not theirs:
+                continue
+            rows = []
+            for code, their in zip(version_codes(ours, theirs), theirs):
+                kind = {key: their[key] for key in ("name", "finish", "edition", "stamp") if their.get(key)}
+                if tell := (their.get("tell") or {}).get("text"):
+                    kind["tell"] = tell
+                rows.append([code, kinds.setdefault(json.dumps(kind, ensure_ascii=False), len(kinds))])
+            result[language][f"{set_id}-{local_id}"] = rows
+    return {"date": day, "kinds": [json.loads(kind) for kind in kinds], "cards": result}
+
+
+def write(target, result):
+    """Whether [result] is new in the file [target]."""
+    text = json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if Path(target).exists() and Path(target).read_text(encoding="utf-8") == text:
+        print("unchanged")
+        return False
+    Path(target).write_text(text, encoding="utf-8")
+    return True
+
+
 def main(command, *args):
     if command == "mirror":
         mirror(*args)
+        return
+    if command == "versions":
+        result = versions(*args)
+        counted = {language: len(cards) for language, cards in result["cards"].items()}
+        if counted["it"] < 15000:
+            raise SystemExit(f"only {counted} cards found")
+        if write("card-versions.json", result):
+            print(f"{result['date']}: {len(result['kinds'])} kinds, cards {counted}")
         return
     if command != "prints":
         raise SystemExit(__doc__)
@@ -654,13 +752,8 @@ def main(command, *args):
     matched = result.pop("matched")
     if len(result["cards"]["data"]) < 15000 or len(result["cards"]["data-asia"]) < 5000:
         raise SystemExit(f"only {sum(map(len, result['cards'].values()))} cards found: {matched}")
-    target = Path("card-prints.json")
-    text = json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
-    if target.exists() and target.read_text() == text:
-        print("unchanged")
-        return
-    target.write_text(text)
-    print(f"{result['date']}: {len(result['groups'])} groups, matched {matched}")
+    if write("card-prints.json", result):
+        print(f"{result['date']}: {len(result['groups'])} groups, matched {matched}")
 
 
 if __name__ == "__main__":
