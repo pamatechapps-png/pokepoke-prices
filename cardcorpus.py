@@ -50,11 +50,13 @@ are not in the zip.
 
         The code is the one the app keeps a copy under: print:<variantId>,
         or normal, reverse or holo for a card TCGdex lists no prints of;
-        null when TCGdex has no such version. A kind leaves out what
+        null when TCGdex has no such version. Those no one looks for (UNSOUGHT)
+        are left out. A kind leaves out what
         CardCorpus doesn't say; tell is how to recognise it, in English.
 """
 from collections import Counter, defaultdict
 import hashlib
+import itertools
 import json
 from pathlib import Path
 import re
@@ -112,6 +114,17 @@ FINISHES = {theirs: ours for ours, theirs in {**TYPES, **FOILS}.items()}
 # FOILS.
 VERSION_FOILS = {**FOILS, "rainbow": "holo", "gold": "holo", "duskball": "dusk_ball", "loveball": "love_ball",
                  "quickball": "quick_ball", "friendball": "friend_ball"}
+# CardCorpus's roles that are no version to look for: the same card with
+# another serial code at the bottom, a printing error, a test print, a Jumbo.
+UNSOUGHT = ("serial_code", "error", "test", "oversized")
+# The roles of the versions of a booster: the others are extras.
+MAIN = ("standard", "parallel")
+# CardCorpus's name of a TCGdex stamp that stamp_name() doesn't make the same.
+# Only the sure ones: a wrong pair would send people looking for another card.
+STAMPS = {"25th-celebration": "25thanniversary", "wotc": "w", "comic-con": "sandiegocomiccon",
+          "inquest-gamer": "inquest", "horizons": "pokemonhorizons", "build-a-bear": "buildabearworkshop",
+          "poke-ball-league": "league", "player-rewards-program": "playpokemon",
+          **{f"worlds-{year}": "worldchampionships" for year in range(2004, 2031)}}
 # The app's code of a version of a card TCGdex lists no prints of.
 PLAIN = {theirs: ours for ours, theirs in TYPES.items()}
 # The languages of the versions and their CardCorpus catalogs.
@@ -346,25 +359,30 @@ def tcgdex_variants(source):
     return found
 
 
+def stamp_name(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower().replace("stamp", ""))
+
+
+def edition_of(variant):
+    """CardCorpus's edition of a TCGdex variant, None when not said."""
+    return "first_edition" if "1st-edition" in (variant["stamp"] or []) else EDITIONS.get(variant["subtype"])
+
+
 def pair_variants(ours, theirs, foils=FOILS):
     """The CardCorpus variant (its id) of each TCGdex variant of a card: the
     only one left of its finish, edition and stamps, else None. A jumbo, an
     unknown foil or subtype and a stamp CardCorpus names otherwise pair none."""
-    def stamp(name):
-        return re.sub(r"[^a-z0-9]", "", name.lower().replace("stamp", ""))
-
     used, paired = set(), []
     for variant in ours:
-        stamps = [stamp(name) for name in variant["stamp"] or [] if name != "1st-edition"]
+        stamps = [stamp_name(name) for name in variant["stamp"] or [] if name != "1st-edition"]
         finish = foils.get(variant["foil"]) if variant["foil"] else TYPES.get(variant["type"])
         if finish == "cosmos_holo" and variant["type"] == "reverse":
             finish = "reverse_cosmos_holo"
-        edition = ("first_edition" if "1st-edition" in (variant["stamp"] or [])
-                   else EDITIONS.get(variant["subtype"]))
+        edition = edition_of(variant)
         known = not variant["subtype"] or variant["subtype"] in EDITIONS
         hits = [their for their in theirs
                 if their["id"] not in used and their.get("finish") == finish and their.get("role") != "error"
-                and (all(name in stamp(their["stamp"]) for name in stamps) if their.get("stamp") and stamps
+                and (all(name in stamp_name(their["stamp"]) for name in stamps) if their.get("stamp") and stamps
                      else not their.get("stamp") and not stamps)
                 and (their.get("edition") == edition
                      or edition is None and their.get("edition") in (None, "unlimited"))]
@@ -671,33 +689,101 @@ def prints(snapshot, checkout):
     }
 
 
-def version_codes(ours, theirs):
-    """The code the app keeps a copy of each CardCorpus variant under, from
-    the card's TCGdex variants; None for one TCGdex doesn't have."""
-    def logo_only(variant):
-        # The EX sets print their logo on every reverse: CardCorpus's plain one.
-        return variant["type"] == "reverse" and variant["stamp"] == ["set-logo"] and not any(
-            other["type"] == "reverse" and not other["stamp"] and not other["foil"] for other in ours)
+def shine(their):
+    """The TCGdex type a CardCorpus finish is one of, None when unknown."""
+    named = their.get("finish")
+    if not named:
+        return None
+    if named == "non_holo":
+        return "normal"
+    return "reverse" if "reverse" in named or named.endswith("_ball") or named in (
+        "energy_symbol", "team_rocket_logo_mirror_holo") else "holo"
 
-    seen = [{**variant, "stamp": None} if logo_only(variant) else variant for variant in ours]
-    paired = pair_variants(seen, theirs, VERSION_FOILS)
-    left = [their for their in theirs if their["id"] not in paired]
-    free = [place for place, hit in enumerate(paired)
-            if not hit and not seen[place]["stamp"] and not seen[place]["subtype"]
-            and (seen[place]["size"] or "standard") == "standard"]
-    # One left on each side: the same, its finish unknown or named otherwise,
-    # but a reverse is only a parallel; a card's only version is itself.
-    if len(left) == len(free) == 1 and not left[0].get("stamp") and left[0].get("edition") in (None, "unlimited"):
-        parallel = left[0].get("role") == "parallel"
-        if len(ours) == len(theirs) == 1 or parallel == (seen[free[0]]["type"] == "reverse"):
-            paired[free[0]] = left[0]["id"]
+
+def stamp_names(stamps):
+    """TCGdex's stamps by CardCorpus's names, without their year."""
+    return [re.sub(r"(19|20)\d\d", "", STAMPS.get(name, stamp_name(name))) for name in stamps or []
+            if name != "1st-edition"]
+
+
+def version_codes(ours, theirs, expansions=()):
+    """The code the app keeps a copy of each CardCorpus variant under, from
+    the card's TCGdex variants; None for one TCGdex doesn't have, and for
+    those that are no version to look for (UNSOUGHT). The names of the
+    [expansions], as stamp_name() writes them, tell the stamps that are a
+    set's logo."""
+    sought = [{**their, "edition": EDITIONS["1999-2000-copyright"]} if their.get("edition") == "4th_print" else their
+              for their in theirs if their.get("role") not in UNSOUGHT]
+    prerelease = any("prerelease" in (their.get("stamp") or "") for their in sought) and not any(
+        stamp_name(name) == "prerelease" for variant in ours for name in variant["stamp"] or [])
+    reverse = any(their.get("role") == "parallel" and shine(their) == "reverse" and not their.get("stamp")
+                  for their in sought) and not any(variant["type"] == "reverse" for variant in ours)
+
+    def read(variant):
+        # The EX sets print their logo on every reverse, that TCGdex may write
+        # as a plain finish: CardCorpus's plain one. A promo's is the
+        # Prerelease stamp.
+        if variant["stamp"] == ["set-logo"] and (reverse or variant["type"] == "reverse" and not any(
+                other["type"] == "reverse" and not other["stamp"] and not other["foil"] for other in ours)):
+            return {**variant, "type": "reverse", "stamp": None}
+        if prerelease and variant["stamp"]:
+            return {**variant, "stamp": ["prerelease" if name == "set-logo" else name for name in variant["stamp"]]}
+        return variant
+
+    seen = [read(variant) for variant in ours]
+    staff = {their["id"] for their in sought if "staff" in (their.get("stamp") or "")}
+    # pair_variants() takes a stamp for the one that has more words: not the staff's.
+    paired = [hit if (hit in staff) == ("staff" in (variant["stamp"] or [])) else None
+              for variant, hit in zip(seen, pair_variants(seen, sought, VERSION_FOILS))]
+
+    def alike(variant, their):
+        stamps, edition = stamp_names(variant["stamp"]), edition_of(variant)
+        stamp = re.sub(r"(19|20)\d\d", "", stamp_name(their.get("stamp") or ""))
+        if stamp in expansions:
+            stamp = "setlogo"
+        return (stamp in map("".join, itertools.permutations(stamps))
+                and (not variant["subtype"] or variant["subtype"] in EDITIONS)
+                and (their.get("edition") == edition
+                     or edition is None and their.get("edition") in (None, "unlimited")))
+
+    def left():
+        return ([place for place, hit in enumerate(paired) if not hit and place in regular],
+                [their for their in sought if their["id"] not in paired])
+
+    regular = {place for place, variant in enumerate(ours) if (variant["size"] or "standard") == "standard"}
+    # The only two left alike, their foil named otherwise or not said; then
+    # those of a stamp, whatever they shine like.
+    for stamped in (False, True):
+        free, rest = left()
+        hits = {place: [their["id"] for their in rest if alike(seen[place], their) and (
+                    seen[place]["stamp"] if stamped else shine(their) in (None, seen[place]["type"]))] for place in free}
+        claims = Counter(hit for found in hits.values() for hit in found)
+        for place, found in hits.items():
+            if len(found) == 1 and claims[found[0]] == 1:
+                paired[place] = found[0]
+    # One plain left on each side: the same, its finish unknown or named
+    # otherwise, but a reverse is only a parallel; a card's only version is
+    # itself.
+    free, rest = left()
+    plain = [place for place in free if not seen[place]["stamp"] and not seen[place]["subtype"]]
+    if len(regular) == len(sought) == len(free) == len(rest) == 1 and rest[0].get("role") == "standard":
+        paired[free[0]] = rest[0]["id"]
+    elif len(plain) == len(rest) == 1 and not rest[0].get("stamp") and rest[0].get("edition") in (None, "unlimited"):
+        if (rest[0].get("role") == "parallel") == (seen[plain[0]]["type"] == "reverse"):
+            paired[plain[0]] = rest[0]["id"]
     codes = {hit: f"print:{variant_id(variant)}" for variant, hit in zip(ours, paired) if hit}
     if not ours:
-        for their in theirs:
+        for their in sought:
             code = PLAIN.get(their.get("finish"))
             if code and code not in codes.values() and not their.get("stamp") and their.get("edition") in (
                     None, "unlimited"):
                 codes[their["id"]] = code
+        # The only one that shines so, whatever its foil; a stamped one alone.
+        kinds = Counter(map(shine, sought))
+        for their in sought:
+            if (kinds[None] == 0 and kinds[shine(their)] == 1 and their.get("edition") in (None, "unlimited")
+                    and (not their.get("stamp") or len(sought) == 1)):
+                codes.setdefault(their["id"], shine(their))
     return [codes.get(their["id"]) for their in theirs]
 
 
@@ -705,19 +791,27 @@ def versions(snapshot, checkout):
     _, _, day, sets, _, found, _ = match_cards(snapshot, checkout)
     cards = {(set_id, card["id"]): card for set_id, data in sets.items() for card in data["cards"]}
     files = card_files(checkout)
+    expansions = {stamp_name(data["name"]) for set_id, data in sets.items()
+                  if set_id.startswith("english/") and data.get("name")}
     kinds, result = {}, {language: {} for language in LANGUAGES}
     for (set_id, local_id), (corpus_set, corpus_id) in sorted(found["data"].items()):
         if (set_id, local_id) not in files:
             continue
         ours = tcgdex_variants(files[set_id, local_id].read_text(encoding="utf-8"))
         for language, catalog in LANGUAGES.items():
-            theirs = (cards.get((f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)) or {}).get("variants")
+            theirs = [their for their in (cards.get(
+                (f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)) or {}).get("variants") or []
+                if their.get("role") not in UNSOUGHT]
             if not theirs:
                 continue
             rows = []
-            for code, their in zip(version_codes(ours, theirs), theirs):
+            for code, their in zip(version_codes(ours, theirs, expansions), theirs):
                 kind = {key: their[key] for key in ("name", "finish", "edition", "stamp") if their.get(key)}
-                if tell := (their.get("tell") or {}).get("text"):
+                if their.get("role") not in MAIN:
+                    kind["extra"] = True
+                # Several serial codes are one version: not how to recognise it.
+                if tell := re.sub(r"\s*The serial code at the bottom reads [\w-]+\.", "",
+                                  (their.get("tell") or {}).get("text") or "").strip():
                     kind["tell"] = tell
                 rows.append([code, kinds.setdefault(json.dumps(kind, ensure_ascii=False), len(kinds))])
             result[language][f"{set_id}-{local_id}"] = rows
