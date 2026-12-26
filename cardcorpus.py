@@ -46,11 +46,18 @@ are not in the zip.
 
         {"date": snapshot day,
          "kinds": [{"name", "finish", "edition", "stamp", "tell"}],
-         "cards": {"it" | "en" | "fr": {TCGdex card id: [[code, kind index]]}}}
+         "cards": {"it" | "en" | "fr": {TCGdex card id: [[code, kind index]]}},
+         "sold": {"it" | "en" | "fr": {TCGdex card id: {CardCorpus variant id:
+                  [TCGplayer product, its subtype, Cardmarket product,
+                   whether its -holo prices]}}},
+         "renamed": {"it" | "en" | "fr": {TCGdex card id: {CardCorpus variant id: code}}}}
 
         The code is the one the app keeps a copy under: print:<variantId>,
         or normal, reverse or holo for a card TCGdex lists no prints of;
-        null when TCGdex has no such version. Those no one looks for (UNSOUGHT)
+        print:corpus-<CardCorpus variant id> for one TCGdex surely lacks, priced
+        by what it is "sold" as; null when not sure. "renamed" are the versions
+        that had such a code in the card-versions.json already there, and their
+        code now. Those no one looks for (UNSOUGHT)
         are left out. A kind leaves out what
         CardCorpus doesn't say; tell is how to recognise it, in English.
 """
@@ -125,6 +132,9 @@ STAMPS = {"25th-celebration": "25thanniversary", "wotc": "w", "comic-con": "sand
           "inquest-gamer": "inquest", "horizons": "pokemonhorizons", "build-a-bear": "buildabearworkshop",
           "poke-ball-league": "league", "player-rewards-program": "playpokemon",
           **{f"worlds-{year}": "worldchampionships" for year in range(2004, 2031)}}
+# The code of a version TCGdex lacks: CardCorpus's id of it follows, unique in
+# its card and never given to another.
+OWN = "print:corpus-"
 # The app's code of a version of a card TCGdex lists no prints of.
 PLAIN = {theirs: ours for ours, theirs in TYPES.items()}
 # The languages of the versions and their CardCorpus catalogs.
@@ -704,7 +714,10 @@ def shine(their):
 
 
 def stamp_names(stamps):
-    """TCGdex's stamps by CardCorpus's names, without their year."""
+    """TCGdex's stamps by CardCorpus's names, without their year. A League
+    Challenge's is its place and the program."""
+    if any(name.endswith("-place") for name in stamps or []):
+        return [stamp_name(name) if name.endswith("-place") else "leaguechallenge" for name in stamps]
     return [re.sub(r"(19|20)\d\d", "", STAMPS.get(name, stamp_name(name))) for name in stamps or []
             if name != "1st-edition"]
 
@@ -811,19 +824,68 @@ def version_codes(ours, theirs, expansions=(), sold=None):
     return [codes.get(their["id"]) for their in theirs]
 
 
-def versions(snapshot, checkout):
-    _, _, day, sets, marketplaces, found, _ = match_cards(snapshot, checkout)
+def surely_lacking(ours, theirs, codes, sold):
+    """The CardCorpus variants of a card without a code that TCGdex surely
+    lacks: none of its prints left could be them, so that one version never
+    has two codes. A card's only version is left out: nothing can lack."""
+    sought = [(their, code) for their, code in zip(theirs, codes) if their.get("role") not in UNSOUGHT]
+    if len(sought) < 2:
+        return set()
+    free = [variant for variant in ours if (variant["size"] or "standard") == "standard"
+            and f"print:{variant_id(variant)}" not in codes]
 
-    def products(set_id, card_id):
-        """{variant id: {market: product}} of a CardCorpus card."""
-        return {variant: {market: own["product"] for market, own in row.items() if market in MARKETS}
-                for variant, row in ((marketplaces.get(set_id) or {}).get(card_id) or {}).get("variants", {}).items()}
+    def could_be(variant, their):
+        product = (sold.get(their["id"]) or {}).get("tcgplayer")
+        if product and variant["thirdParty"].get("tcgplayer") not in (None, product):
+            return False
+        return not variant["stamp"] or bool(their.get("stamp")) or shine(their) in (None, variant["type"])
+
+    return {their["id"] for their, code in sought if not code and not any(could_be(variant, their) for variant in free)}
+
+
+def settled(codes, lacking, kept, renamed, merged):
+    """The codes of a card's versions, {CardCorpus variant id: code}, with one
+    of our own (OWN) for those [lacking] in TCGdex, and for the ones [kept]
+    under it in the file published before; and what the own codes of then are
+    now, {variant id: code}, with those [renamed] before. [merged] are the
+    variants CardCorpus made one with another, by id."""
+    codes = {variant: code or (OWN + variant if variant in lacking | kept else None) for variant, code in codes.items()}
+    now = {}
+    for variant in sorted(kept | renamed.keys()):
+        last = variant
+        while last not in codes and last in merged:
+            last = merged[last]
+        code = codes.get(last) or renamed.get(variant)
+        if code and code != OWN + variant:
+            now[variant] = code
+    return codes, now
+
+
+def versions(snapshot, checkout, published=None):
+    archive, root, day, sets, marketplaces, found, _ = match_cards(snapshot, checkout)
+
+    def rows_of(set_id, card_id):
+        return ((marketplaces.get(set_id) or {}).get(card_id) or {}).get("variants", {})
+
+    # The own codes in the file published before, [published], and the
+    # variants CardCorpus made one with another since.
+    kept = {language: {card: {code[len(OWN):] for code, _ in rows if code and code.startswith(OWN)}
+                       for card, rows in cards.items()}
+            for language, cards in ((published or {}).get("cards") or {}).items()}
+    renamed = (published or {}).get("renamed") or {}
+    merged = defaultdict(dict)
+    if f"{root}moved.json" in archive.namelist():
+        for move in json.loads(archive.read(f"{root}moved.json"))["moved"]:
+            old, new = move["from"], move.get("merged") or {}
+            if old["$kind"] == new.get("$kind") == "variant" and (old["set"], old["card"]) == (new["set"], new["card"]):
+                merged[old["set"], old["card"]][old["id"]] = new["id"]
 
     cards = {(set_id, card["id"]): card for set_id, data in sets.items() for card in data["cards"]}
     files = card_files(checkout)
     expansions = {stamp_name(data["name"]) for set_id, data in sets.items()
                   if set_id.startswith("english/") and data.get("name")}
     kinds, result = {}, {language: {} for language in LANGUAGES}
+    products, others = ({language: {} for language in LANGUAGES} for _ in range(2))
     for (set_id, local_id), (corpus_set, corpus_id) in sorted(found["data"].items()):
         if (set_id, local_id) not in files:
             continue
@@ -836,10 +898,28 @@ def versions(snapshot, checkout):
                 continue
             rows = []
             # TCGplayer sells the English cards only: its products are theirs.
-            english = products(corpus_set, corpus_id)
-            own = products(f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)
-            sold = {variant: {**english.get(variant, {}), **own.get(variant, {})} for variant in {**english, **own}}
-            for code, their in zip(version_codes(ours, theirs, expansions, sold), theirs):
+            printed = (f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)
+            sold = {variant: {**english, **own} for variant, english, own in (
+                (their["id"], rows_of(corpus_set, corpus_id).get(their["id"]) or {},
+                 rows_of(*printed).get(their["id"]) or {}) for their in theirs)}
+            ids = {variant: {market: own[market]["product"] for market in MARKETS if market in own}
+                   for variant, own in sold.items()}
+            card = f"{set_id}-{local_id}"
+            codes = version_codes(ours, theirs, expansions, ids)
+            codes, now = settled(
+                dict(zip(ids, codes)), surely_lacking(ours, theirs, codes, ids),
+                (kept.get(language) or {}).get(card) or set(), (renamed.get(language) or {}).get(card) or {},
+                merged[printed])
+            if now:
+                others[language][card] = now
+            # What prices those TCGdex says nothing of.
+            if priced := {variant: [(own.get("tcgplayer") or {}).get("product"), (own.get("tcgplayer") or {}).get("subtype"),
+                                    (own.get("cardmarket") or {}).get("product"),
+                                    bool((own.get("cardmarket") or {}).get("reverseHolo"))]
+                          for variant, own in sold.items() if ids[variant] and codes[variant] == OWN + variant}:
+                products[language][card] = priced
+            for their in theirs:
+                code = codes[their["id"]]
                 kind = {key: their[key] for key in ("name", "finish", "edition", "stamp") if their.get(key)}
                 if their.get("role") not in MAIN:
                     kind["extra"] = True
@@ -849,7 +929,8 @@ def versions(snapshot, checkout):
                     kind["tell"] = tell
                 rows.append([code, kinds.setdefault(json.dumps(kind, ensure_ascii=False), len(kinds))])
             result[language][f"{set_id}-{local_id}"] = rows
-    return {"date": day, "kinds": [json.loads(kind) for kind in kinds], "cards": result}
+    return {"date": day, "kinds": [json.loads(kind) for kind in kinds], "cards": result,
+            "sold": products, "renamed": others}
 
 
 def write(target, result):
@@ -867,7 +948,8 @@ def main(command, *args):
         mirror(*args)
         return
     if command == "versions":
-        result = versions(*args)
+        published = Path("card-versions.json")
+        result = versions(*args, json.loads(published.read_text(encoding="utf-8")) if published.exists() else None)
         counted = {language: len(cards) for language, cards in result["cards"].items()}
         if counted["it"] < 15000:
             raise SystemExit(f"only {counted} cards found")
