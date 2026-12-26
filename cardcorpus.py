@@ -696,6 +696,9 @@ def shine(their):
         return None
     if named == "non_holo":
         return "normal"
+    # McDonald's confetti foil is a holo in TCGdex.
+    if named == "confetti_reverse_holo":
+        return "holo"
     return "reverse" if "reverse" in named or named.endswith("_ball") or named in (
         "energy_symbol", "team_rocket_logo_mirror_holo") else "holo"
 
@@ -706,12 +709,12 @@ def stamp_names(stamps):
             if name != "1st-edition"]
 
 
-def version_codes(ours, theirs, expansions=()):
+def version_codes(ours, theirs, expansions=(), sold=None):
     """The code the app keeps a copy of each CardCorpus variant under, from
     the card's TCGdex variants; None for one TCGdex doesn't have, and for
     those that are no version to look for (UNSOUGHT). The names of the
     [expansions], as stamp_name() writes them, tell the stamps that are a
-    set's logo."""
+    set's logo; [sold] is {CardCorpus variant id: {market: product}}."""
     sought = [{**their, "edition": EDITIONS["1999-2000-copyright"]} if their.get("edition") == "4th_print" else their
               for their in theirs if their.get("role") not in UNSOUGHT]
     prerelease = any("prerelease" in (their.get("stamp") or "") for their in sought) and not any(
@@ -761,6 +764,27 @@ def version_codes(ours, theirs, expansions=()):
         for place, found in hits.items():
             if len(found) == 1 and claims[found[0]] == 1:
                 paired[place] = found[0]
+    # Those of a product no other print or version of the card is sold as,
+    # whatever they are called.
+    products = [set(variant["thirdParty"].items()) for variant in ours]
+    wanted = {their["id"]: set(((sold or {}).get(their["id"]) or {}).items()) for their in sought}
+    alone = ({product for product, times in Counter(itertools.chain(*products)).items() if times == 1}
+             & {product for product, times in Counter(itertools.chain(*wanted.values())).items() if times == 1})
+
+    def same_product(place, their):
+        variant, common = seen[place], products[place] & wanted[their["id"]] & alone
+        # Cardmarket sells several stamps as one product: not enough for a
+        # stamp only one of the sources says.
+        return (common and (bool(variant["stamp"]) == bool(their.get("stamp")) or "tcgplayer" in dict(common))
+                and (their["id"] in staff) == ("staff" in (variant["stamp"] or []))
+                and (edition_of(variant) is None or their.get("edition") in (None, edition_of(variant))))
+
+    free, rest = left()
+    hits = {place: [their["id"] for their in rest if same_product(place, their)] for place in free}
+    claims = Counter(hit for found in hits.values() for hit in found)
+    for place, found in hits.items():
+        if len(found) == 1 and claims[found[0]] == 1:
+            paired[place] = found[0]
     # One plain left on each side: the same, its finish unknown or named
     # otherwise, but a reverse is only a parallel; a card's only version is
     # itself.
@@ -788,7 +812,13 @@ def version_codes(ours, theirs, expansions=()):
 
 
 def versions(snapshot, checkout):
-    _, _, day, sets, _, found, _ = match_cards(snapshot, checkout)
+    _, _, day, sets, marketplaces, found, _ = match_cards(snapshot, checkout)
+
+    def products(set_id, card_id):
+        """{variant id: {market: product}} of a CardCorpus card."""
+        return {variant: {market: own["product"] for market, own in row.items() if market in MARKETS}
+                for variant, row in ((marketplaces.get(set_id) or {}).get(card_id) or {}).get("variants", {}).items()}
+
     cards = {(set_id, card["id"]): card for set_id, data in sets.items() for card in data["cards"]}
     files = card_files(checkout)
     expansions = {stamp_name(data["name"]) for set_id, data in sets.items()
@@ -805,7 +835,11 @@ def versions(snapshot, checkout):
             if not theirs:
                 continue
             rows = []
-            for code, their in zip(version_codes(ours, theirs, expansions), theirs):
+            # TCGplayer sells the English cards only: its products are theirs.
+            english = products(corpus_set, corpus_id)
+            own = products(f"{catalog}/{corpus_set.split('/', 1)[1]}", corpus_id)
+            sold = {variant: {**english.get(variant, {}), **own.get(variant, {})} for variant in {**english, **own}}
+            for code, their in zip(version_codes(ours, theirs, expansions, sold), theirs):
                 kind = {key: their[key] for key in ("name", "finish", "edition", "stamp") if their.get(key)}
                 if their.get("role") not in MAIN:
                     kind["extra"] = True
