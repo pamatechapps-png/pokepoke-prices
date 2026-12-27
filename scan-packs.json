@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22T14:13:15Z",
+ "date": "2026-12-27T22:13:35Z",
  "packs": {
   "intl.hash.tsv.gz": {
    "bytes": 856669,
@@ -10,12 +10,12 @@
    "sha256": "09192ede8a0f90a153039f8974edae092e0f10a54b93f0a9927f60c49b7ace30"
   },
   "ja.hash.tsv.gz": {
-   "bytes": 535982,
-   "sha256": "29b68532f9d8cac338e61f1c9639544ab112243a124cabaa5e861715bbe65476"
+   "bytes": 536021,
+   "sha256": "ae4b6cce4113d460a2b0414723b10518a8845bd5a634c319dd733d9ca01b2a26"
   },
   "ja.tsv.gz": {
-   "bytes": 3848566,
-   "sha256": "e4b4071dccdbec2417031396fe5ea2bf61981eb249093b20c6e830e9638a3418"
+   "bytes": 3848856,
+   "sha256": "d62c03490267d6277d55696afa2948bfe212104de9bdea916c935b999b96fea0"
   }
  }
 }
