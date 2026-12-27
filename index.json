@@ -1,0 +1,23 @@
+{
+ "days": {
+  "cardmarket": "2026-12-27",
+  "history": "2026-12-26",
+  "tcgplayer": "2026-12-26"
+ },
+ "files": {
+  "card-index.json": "2271e7dfccf1d3a9f5070cf05240daa7c4a098b87115bef707a61ef7717912ca",
+  "card-prints.json": "020f13ca355efee3f029f6fbf66539fa7158fe63de5e3eafe9b1a337c59fe377",
+  "card-versions.json": "59afc99ddcb99952cead4421c391093cbc991c344ceaaa37a5fab7ae0a0f5075",
+  "cardmarket-guide.json": "5c53185c51680831f20d5778dbeeccabb8719c066e9ab8a3a1092424adbba3be",
+  "catalog-en.json": "1d9a7d07a947fd830f4703e3e66cdb0af8080a8f2b8515be3d111886e0b3153f",
+  "catalog-fr.json": "d76bc3f3c773a0f0efe63c9d0e89dc90af043ed6fa59cbbc371be690259ada25",
+  "catalog-it.json": "a9b028b0e7077ce897743affe24a903907d6d7e92c12ce237f827b7ce4e64dec",
+  "catalog-ja.json": "ccbc515b08a84cdbddaecea5b4f00db0373adc885308840f97e59159a56faa70",
+  "deck-exclusives.json": "5de4fec067bfe335fd660b2989e61a8a200f3c85d692d17c4d2878af471dd32c",
+  "evolutions.json": "6813a74a40ecbe7a106e3d26c9b84c72ab13e07da2b9ba543baaeb91f9c1463f",
+  "market-products.json": "dd8a37b89388efcfaf4fa2f8232e6a9d2548931cd7f23b953d851917a92c0926",
+  "pokedex-moves.json": "dd7caba686d2ee70b3844ffff04ff00a6ba16d8bc9c8248364e98b79866539ec",
+  "pokedex.json": "c15cb6ee753f2f1e1d8d5ef07964c5a96816705ef8cca7c71e6d752c06d825d0",
+  "scan-packs.json": "a162bbffbdd4698448dac0c2e49247a37013a9135f345c384046147dd4f6fdb8"
+ }
+}
