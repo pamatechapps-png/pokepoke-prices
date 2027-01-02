@@ -1,8 +1,8 @@
 {
  "days": {
   "cardmarket": "2027-01-01",
-  "history": "2026-12-31",
-  "tcgplayer": "2026-12-31"
+  "history": "2027-01-01",
+  "tcgplayer": "2027-01-01"
  },
  "files": {
   "card-index.json": "db5facfb3244dd483e2817aeef759d142f4143ace5cc64b56b566ce15b9bdc46",
