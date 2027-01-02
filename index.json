@@ -5,7 +5,7 @@
   "tcgplayer": "2026-12-31"
  },
  "files": {
-  "card-index.json": "6697850e0f124384f32e4782fa104e3e26ddaaf3e146305db62a1612c9775f74",
+  "card-index.json": "db5facfb3244dd483e2817aeef759d142f4143ace5cc64b56b566ce15b9bdc46",
   "card-prints.json": "35b993855673aae572d3fe6e58233cb718143731fa3e6bb7a9f35218110f000b",
   "card-versions.json": "679f6c7e015f12acd38db04ab532e8d61796e98a3c9e0ff3749d5328f32b8125",
   "cardmarket-guide.json": "48ee71612af484b486ed703c81c8183369ef976d4f01147acdddb4370cfd7658",
@@ -13,9 +13,9 @@
   "catalog-fr.json": "d76bc3f3c773a0f0efe63c9d0e89dc90af043ed6fa59cbbc371be690259ada25",
   "catalog-it.json": "a9b028b0e7077ce897743affe24a903907d6d7e92c12ce237f827b7ce4e64dec",
   "catalog-ja.json": "ccbc515b08a84cdbddaecea5b4f00db0373adc885308840f97e59159a56faa70",
-  "deck-exclusives.json": "61e4efeafeecda12ed88ee562c5d7788405a67e26acb29ff783c5f50d975a7f9",
+  "deck-exclusives.json": "c1bd8ecc796268f8d873167ba6f7b3b4316cb5b0d0ee51291d88894aa9e8ebf5",
   "evolutions.json": "60342957e6284196dce811ad3afd9feb152378a8f8e0b9954d7675d5c1f5f387",
-  "market-products.json": "0caebda7c082556f7aca3dbe273067a538589fb907d45afd749f8894745a1a39",
+  "market-products.json": "8ddda2b9b134361faf6d11aaaa23f31450b9ec8148ad8af4a19ae30db037e300",
   "pokedex-moves.json": "dd7caba686d2ee70b3844ffff04ff00a6ba16d8bc9c8248364e98b79866539ec",
   "pokedex.json": "c15cb6ee753f2f1e1d8d5ef07964c5a96816705ef8cca7c71e6d752c06d825d0",
   "scan-packs.json": "e07150839a301a0c855cbb73d618e6ec9fc66f93ad5ea96c24ca69a88e303d56"
